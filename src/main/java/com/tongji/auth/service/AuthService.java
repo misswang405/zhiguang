@@ -27,8 +27,10 @@ import com.tongji.auth.verification.VerificationCheckResult;
 import com.tongji.auth.verification.VerificationCodeStatus;
 import com.tongji.auth.verification.VerificationScene;
 import com.tongji.auth.verification.VerificationService;
+import net.bytebuddy.implementation.bytecode.Throw;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -75,17 +77,23 @@ public class AuthService {
      * @throws BusinessException 当标识格式错误或存在性不符合场景要求时抛出。
      */
     public SendCodeResponse sendCode(SendCodeRequest request) {
+        //判断手机号格式和邮箱格式是否正确
         validateIdentifier(request.identifierType(), request.identifier());
+        //对手机号格式和邮箱格式进行数据清洗
         String normalized = normalizeIdentifier(request.identifierType(), request.identifier());
-        boolean exists = identifierExists(request.identifierType(), normalized);
-        if (request.scene() == VerificationScene.REGISTER && exists) {
+        //判断用户标识是否存在
+        boolean exist = identifierExists(request.identifierType(), request.identifier());
+        //注册场景下用户已存在，抛出异常
+        if (request.scene() == VerificationScene.REGISTER && exist) {
             throw new BusinessException(ErrorCode.IDENTIFIER_EXISTS);
         }
-        if ((request.scene() == VerificationScene.LOGIN || request.scene() == VerificationScene.RESET_PASSWORD) && !exists) {
+        //登录场景下用户标识不存在
+        if (request.scene() == VerificationScene.LOGIN || request.scene() == VerificationScene.RESET_PASSWORD && !exist) {
             throw new BusinessException(ErrorCode.IDENTIFIER_NOT_FOUND);
         }
-        SendCodeResult result = verificationService.sendCode(request.scene(), normalized);
-        return new SendCodeResponse(result.identifier(), result.scene(), result.expireSeconds());
+
+        SendCodeResult sendCodeResult = verificationService.sendCode(request.scene(), request.identifier());
+        return new SendCodeResponse(sendCodeResult.identifier(),sendCodeResult.scene(),sendCodeResult.expireSeconds());
     }
 
     /**
@@ -99,36 +107,41 @@ public class AuthService {
      * @throws BusinessException 当未同意协议、标识冲突、验证码失败、密码不合规时抛出。
      */
     public AuthResponse register(RegisterRequest request, ClientInfo clientInfo) {
-        if (!request.agreeTerms()) {
+       //判断用户是否勾选条款
+        if(!request.agreeTerms()){
             throw new BusinessException(ErrorCode.TERMS_NOT_ACCEPTED);
         }
-        validateIdentifier(request.identifierType(), request.identifier());
+        //校验手机号格式或邮箱格式是否正确
+        validateIdentifier(request.identifierType(),request.identifier());
+        //清洗手机号格式或邮箱格式
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
-        if (identifierExists(request.identifierType(), identifier)) {
-            throw new BusinessException(ErrorCode.IDENTIFIER_EXISTS);
-        }
-        ensureVerificationSuccess(verificationService.verify(VerificationScene.REGISTER, identifier, request.code()));
-
+        //验证码校验
+        ensureVerificationSuccess(verificationService.verify(VerificationScene.REGISTER,request.identifier(),request.code()));
+        //创建用户对象
         User user = User.builder()
                 .phone(request.identifierType() == IdentifierType.PHONE ? identifier : null)
                 .email(request.identifierType() == IdentifierType.EMAIL ? identifier : null)
                 .nickname(generateNickname())
                 .avatar("https://static.zhiguang.cn/default-avatar.png")
-                .bio(null)
                 .tagsJson("[]")
                 .build();
-
-        if (StringUtils.hasText(request.password())) {
+        //可选密码处理
+        if(StringUtils.hasText(request.password())){
             validatePassword(request.password());
             user.setPasswordHash(passwordEncoder.encode(request.password().trim()));
         }
-
+        //持久化用户并签发令牌
         userService.createUser(user);
         TokenPair tokenPair = jwtService.issueTokenPair(user);
-        storeRefreshToken(user.getId(), tokenPair);
+        //存储刷新令牌白名单
+        storeRefreshToken(user.getId(),tokenPair);
+        //  记录审计日志
         loginLogService.record(user.getId(), identifier, "REGISTER", clientInfo.ip(), clientInfo.userAgent(), "SUCCESS");
 
-        return new AuthResponse(mapUser(user), mapToken(tokenPair));
+        //封装数据返回
+        return new AuthResponse(mapUser(user),mapToken(tokenPair));
+
+
     }
 
     /**
@@ -142,30 +155,44 @@ public class AuthService {
      * @throws BusinessException 当用户不存在、凭证错误或请求不合法时抛出。
      */
     public AuthResponse login(LoginRequest request, ClientInfo clientInfo) {
-        validateIdentifier(request.identifierType(), request.identifier());
+        //校验手机号或邮件格式
+        validateIdentifier(request.identifierType(),request.identifier());
+        //格式标准化
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
-        Optional<User> userOptional = findUserByIdentifier(request.identifierType(), identifier);
-        if (userOptional.isEmpty()) {
+        //根据账号查询用户
+        Optional<User> userByIdentifier = findUserByIdentifier(request.identifierType(),identifier);
+        //判断用户是否为空
+        if(userByIdentifier.isEmpty()){
             throw new BusinessException(ErrorCode.IDENTIFIER_NOT_FOUND);
         }
-        User user = userOptional.get();
+        //取出用户对象
+        User user = userByIdentifier.get();
         String channel;
-        if (StringUtils.hasText(request.password())) {
+
+        //密码登录模式
+        if(StringUtils.hasText(request.password())){
             channel = "PASSWORD";
-            if (!StringUtils.hasText(user.getPasswordHash()) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            //校验密码
+            if(!StringUtils.hasText(request.password()) || !passwordEncoder.matches(request.password().trim(),user.getPasswordHash())){
+                //先记录日志，再抛异常
                 loginLogService.record(user.getId(), identifier, channel, clientInfo.ip(), clientInfo.userAgent(), "FAILED");
                 throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
             }
-        } else if (StringUtils.hasText(request.code())) {
+        }else if(StringUtils.hasText(request.code())){
+            //验证码登录模式
             channel = "CODE";
-            ensureVerificationSuccess(verificationService.verify(VerificationScene.LOGIN, identifier, request.code()));
-        } else {
+            //验证码校验
+            ensureVerificationSuccess(verificationService.verify(VerificationScene.LOGIN,identifier,request.code()));
+        }else{
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请提供验证码或密码");
         }
+        //签发令牌
         TokenPair tokenPair = jwtService.issueTokenPair(user);
-        storeRefreshToken(user.getId(), tokenPair);
-        loginLogService.record(user.getId(), identifier, channel, clientInfo.ip(), clientInfo.userAgent(), "SUCCESS");
-        return new AuthResponse(mapUser(user), mapToken(tokenPair));
+        //存储刷新令牌白名单
+        storeRefreshToken(user.getId(),tokenPair);
+
+        //封装数据返回
+        return new AuthResponse(mapUser(user),mapToken(tokenPair));
     }
 
     /**
@@ -178,24 +205,28 @@ public class AuthService {
      * @throws BusinessException 当刷新令牌无效或用户不存在时抛出。
      */
     public TokenResponse refresh(TokenRefreshRequest request) {
+        //解析jwt令牌
         Jwt jwt = decodeRefreshToken(request.refreshToken());
-
-        if (!Objects.equals("refresh", jwtService.extractTokenType(jwt))) {
+        //判断jwt携带的token_type是否为“refresh"，不是则抛出异常
+        if(!Objects.equals("refresh",jwtService.extractTokenType(jwt))){
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
         }
-
+        //从jwt中解析出用户id和tokenId
         long userId = jwtService.extractUserId(jwt);
         String tokenId = jwtService.extractTokenId(jwt);
-
-        if (!refreshTokenStore.isTokenValid(userId, tokenId)) {
+        //验证redis白名单
+        if(!refreshTokenStore.isTokenValid(userId,tokenId)){
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
         }
-
+        //查询用户状态
         User user = findUserById(userId).orElseThrow(() -> new BusinessException(ErrorCode.IDENTIFIER_NOT_FOUND));
+        //生成新的双令牌对
         TokenPair tokenPair = jwtService.issueTokenPair(user);
-        refreshTokenStore.revokeToken(userId, tokenId);
-        storeRefreshToken(userId, tokenPair);
-
+        //撤销旧的refesh token
+        refreshTokenStore.revokeToken(userId,tokenId);
+        //存储新的刷新令牌到redis白名单
+        storeRefreshToken(userId,tokenPair);
+        //封装数据返回新的令牌响应
         return mapToken(tokenPair);
     }
 

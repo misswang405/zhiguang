@@ -41,14 +41,14 @@ public class KnowPostController {
     /**
      * 上传内容成功后回传确认，写入对象存储信息。
      */
-    @PostMapping("/{id}/content/confirm")
-    public ResponseEntity<Void> confirmContent(@PathVariable("id") long id,
-                                               @Valid @RequestBody KnowPostContentConfirmRequest request,
-                                               @AuthenticationPrincipal Jwt jwt) {
-        long userId = jwtService.extractUserId(jwt);
-        service.confirmContent(userId, id, request.objectKey(), request.etag(), request.size(), request.sha256());
+   @PostMapping("/{id}/content/confirm")
+   public ResponseEntity<Void> confirmContent(@RequestParam("id") Long id,
+                                              @Valid @RequestBody KnowPostContentConfirmRequest request,
+                                              @AuthenticationPrincipal Jwt jwt){
+       long userId = jwtService.extractUserId(jwt);
+       service.confirmContent(userId,id,request.objectKey(),request.etag(),request.size(),request.sha256());
         return ResponseEntity.noContent().build();
-    }
+   }
 
     /**
      * 更新元数据（标题、标签、可见性、置顶、图片列表等）。

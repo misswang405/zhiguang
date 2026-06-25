@@ -16,6 +16,7 @@ import com.tongji.auth.api.dto.TokenResponse;
 import com.tongji.auth.model.ClientInfo;
 import com.tongji.auth.service.AuthService;
 import com.tongji.auth.token.JwtService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;

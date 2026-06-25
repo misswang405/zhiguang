@@ -95,7 +95,7 @@ public class SnowflakeIdGenerator {
                 | (workerId << WORKER_ID_SHIFT)
                 | sequence;
     }
-
+  //41 5 5 12
     private long waitNextMillis(long lastTimestamp) {
         long timestamp = currentTime();
         while (timestamp <= lastTimestamp) {

@@ -1,5 +1,8 @@
 package com.tongji.auth.verification;
 
+import com.tongji.auth.token.RedisRefreshTokenStore;
+import com.tongji.common.exception.BusinessException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.HashOperations;
@@ -17,6 +20,7 @@ import java.util.Objects;
  * 校验时支持尝试计数与错误状态返回，成功后删除键以防重用。
  */
 @Component
+@Slf4j
 public class RedisVerificationCodeStore implements VerificationCodeStore {
 
     private static final String FIELD_CODE = "code";
@@ -24,9 +28,11 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
     private static final String FIELD_ATTEMPTS = "attempts";
 
     private final StringRedisTemplate redisTemplate;
+    private final RedisRefreshTokenStore redisRefreshTokenStore;
 
-    public RedisVerificationCodeStore(StringRedisTemplate redisTemplate) {
+    public RedisVerificationCodeStore(StringRedisTemplate redisTemplate, RedisRefreshTokenStore redisRefreshTokenStore) {
         this.redisTemplate = redisTemplate;
+        this.redisRefreshTokenStore = redisRefreshTokenStore;
     }
 
     /**
@@ -63,32 +69,43 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
      */
     @Override
     public VerificationCheckResult verify(String scene, String identifier, String code) {
+        //获取redis中的key   (auth:code:scene:identifier)
         String key = buildKey(scene, identifier);
+        //读取存储数据
         HashOperations<String, String, String> ops = redisTemplate.opsForHash();
         Map<String, String> data = ops.entries(key);
-        if (data.isEmpty()) {
-            return new VerificationCheckResult(VerificationCodeStatus.NOT_FOUND, 0, 0);
+        //验证码不存在的兜底判断
+        if(data.isEmpty()){
+            return new  VerificationCheckResult(VerificationCodeStatus.NOT_FOUND,0,0);
         }
-        String storedCode = data.get(FIELD_CODE);
-        int maxAttempts = parseInt(data.get(FIELD_MAX_ATTEMPTS), 5);
-        int attempts = parseInt(data.get(FIELD_ATTEMPTS), 0);
-
-        if (attempts >= maxAttempts) {
-            return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS, attempts, maxAttempts);
+        //取出核心字段
+        String  storedCode = data.get(FIELD_CODE);
+        int maxAttempts = parseInt(data.get(FIELD_MAX_ATTEMPTS),5);
+        int attempts = parseInt(data.get(FIELD_ATTEMPTS),0);
+        //判断尝试次数是否大于最大尝试次数
+        if(attempts >= maxAttempts){
+            return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS,attempts,maxAttempts);
         }
 
-        if (Objects.equals(storedCode, code)) {
+        //校验code是否一致
+        if(storedCode.equals(code)){
             redisTemplate.delete(key);
-            return new VerificationCheckResult(VerificationCodeStatus.SUCCESS, attempts, maxAttempts);
+            return new VerificationCheckResult(VerificationCodeStatus.MISMATCH,attempts,maxAttempts);
         }
 
-        int updatedAttempts = attempts + 1;
-        ops.put(key, FIELD_ATTEMPTS, String.valueOf(updatedAttempts));
-        if (updatedAttempts >= maxAttempts) {
-            redisTemplate.expire(key, Duration.ofMinutes(30));
-            return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS, updatedAttempts, maxAttempts);
+        //更新尝试次数并存入redis
+        int updateAttempts = attempts + 1;
+        ops.put(key,FIELD_ATTEMPTS,String.valueOf(updateAttempts));
+
+        //判断当前尝试次数是否大于最大尝试次数
+        if(updateAttempts >= maxAttempts){
+            //如果本次错误后达到了最大尝试次数，给 key 设置 30 分钟过期时间（相当于锁定 30 分钟无法重试）
+            redisTemplate.expire(key,Duration.ofMillis(30));
+            return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS,updateAttempts,maxAttempts);
         }
-        return new VerificationCheckResult(VerificationCodeStatus.MISMATCH, updatedAttempts, maxAttempts);
+
+        return new VerificationCheckResult(VerificationCodeStatus.MISMATCH,updateAttempts,attempts);
+
     }
 
     /**
@@ -110,7 +127,7 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
      * @return 键名字符串。
      */
     private static String buildKey(String scene, String identifier) {
-        return "auth:code:%s:%s".formatted(scene, identifier);
+        return String.format("auth:code:%s:%s",scene,identifier);
     }
 
     /**
@@ -125,8 +142,9 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
             return defaultValue;
         }
         try {
-            return Integer.parseInt(value);
+            return Integer.parseInt(value.trim());
         } catch (NumberFormatException ex) {
+            log.warn("Failed to parse integer value: '{}', using default: {}", value, defaultValue, ex);
             return defaultValue;
         }
     }

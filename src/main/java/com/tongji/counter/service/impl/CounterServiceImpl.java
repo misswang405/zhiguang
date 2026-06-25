@@ -307,9 +307,11 @@ public class CounterServiceImpl implements CounterService {
      * @return 位是否为 1
      */
     private boolean getBit(String key, long offset) {
+        //底层redis执行回调GETBIT
         Boolean bit = redis.execute((RedisCallback<Boolean>) connection ->
                 connection.stringCommands().getBit(key.getBytes(StandardCharsets.UTF_8), offset));
         return Boolean.TRUE.equals(bit);
+
     }
 
     /**

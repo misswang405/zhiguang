@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import com.tongji.auth.config.AuthProperties;
 import com.tongji.common.exception.BusinessException;
 import com.tongji.common.exception.ErrorCode;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -24,6 +25,7 @@ import java.time.format.DateTimeFormatter;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class VerificationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -96,13 +98,14 @@ public class VerificationService {
             return;
         }
         String key = "auth:code:last:" + scene.name() + ":" + identifier;
-        String existing = stringRedisTemplate.opsForValue().get(key);
-        if (existing != null) {
+        Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(key,"1",interval);
+        if (Boolean.FALSE.equals(success)) {
+            log.warn("Send interval limit exceeded: scene={}, identifier={}, interval={}",
+                    scene, identifier, interval);
             throw new BusinessException(ErrorCode.VERIFICATION_RATE_LIMIT);
         }
-        stringRedisTemplate.opsForValue().set(key, "1", interval);
+        //auth:code:last:login:183832198: 1
     }
-
     /**
      * 每日发送次数限制：超过上限则抛出限额异常。
      *

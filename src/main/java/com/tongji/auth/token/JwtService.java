@@ -81,7 +81,7 @@ public class JwtService {
                 .issuer(properties.getJwt().getIssuer())
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
-                .subject(String.valueOf(user.getId()))
+                .subject(String.valueOf(user.getId())) //令牌主题
                 .id(tokenId)
                 .claim(CLAIM_TOKEN_TYPE, tokenType)
                 .claim(CLAIM_USER_ID, user.getId())
@@ -121,10 +121,10 @@ public class JwtService {
      */
     public long extractUserId(Jwt jwt) {
         Object claim = jwt.getClaims().get(CLAIM_USER_ID);
-        if (claim instanceof Number number) {
+        if(claim instanceof Number number){
             return number.longValue();
         }
-        if (claim instanceof String text) {
+        if(claim instanceof String text){
             return Long.parseLong(text);
         }
         throw new IllegalArgumentException("Invalid user id in token");
@@ -137,8 +137,8 @@ public class JwtService {
      * @return 令牌类型字符串（例如："access" 或 "refresh"）。
      */
     public String extractTokenType(Jwt jwt) {
-        Object claim = jwt.getClaims().get(CLAIM_TOKEN_TYPE);
-        return claim != null ? claim.toString() : "";
+        Object token_type = jwt.getClaims().get(CLAIM_TOKEN_TYPE);
+        return token_type != null ? token_type.toString() : "";
     }
 
     /**

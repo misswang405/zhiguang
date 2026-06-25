@@ -32,6 +32,7 @@ public class ElasticsearchConfig {
 
         RestClientBuilder builder = RestClient.builder(org.apache.http.HttpHost.create(props.getHost()))
                 .setHttpClientConfigCallback(httpClientBuilder -> httpClientBuilder
+
                         .setDefaultCredentialsProvider(creds));
 
         RestClient restClient = builder.build();

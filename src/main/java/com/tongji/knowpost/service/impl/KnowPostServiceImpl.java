@@ -106,7 +106,7 @@ public class KnowPostServiceImpl implements KnowPostService {
      */
     @Transactional
     public void confirmContent(long creatorId, long id, String objectKey, String etag, Long size, String sha256) {
-        // 缓存双删
+        //延迟双删
         invalidateCache(id);
 
         KnowPost post = KnowPost.builder()
@@ -116,17 +116,15 @@ public class KnowPostServiceImpl implements KnowPostService {
                 .contentEtag(etag)
                 .contentSize(size)
                 .contentSha256(sha256)
-                .contentUrl(publicUrl(objectKey))
-                .updateTime(Instant.now())
                 .build();
 
-        int updated = mapper.updateContent(post);
-        if (updated == 0) {
+        int update = mapper.updateContent(post);
+        if(update == 0){
             throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
 
+        //缓存双删，第二次删除
         invalidateCache(id);
-
         // 触发一次预索引（草稿阶段可能因可见性/状态被跳过）
         try {
             ragIndexService.ensureIndexed(id);

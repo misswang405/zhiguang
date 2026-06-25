@@ -1,5 +1,6 @@
 package com.tongji.storage;
 
+import com.aliyun.oss.ClientException;
 import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
 import com.aliyun.oss.model.PutObjectRequest;
@@ -24,17 +25,19 @@ public class OssStorageService {
     private final OssProperties props;
 
     public String uploadAvatar(long userId, MultipartFile file) {
-        ensureConfigured();
-
-        String original = file.getOriginalFilename();
+       ensureConfigured();
+       //获取原始文件名
+        String filename = file.getOriginalFilename();
         String ext = "";
-        if (original != null && original.contains(".")) {
-            ext = original.substring(original.lastIndexOf('.'));
+        //获取文件后缀名
+        if(filename != null && filename.contains(".")){
+            ext = filename.substring(filename.lastIndexOf("."));
         }
-        String objectKey = props.getFolder() + "/" + userId + "-" + Instant.now().toEpochMilli() + ext;
-
+        //生成OSS存储路径 , objectKey 配置的文件夹前缀 / 用户ID - 毫秒级时间戳 . 文件后缀, avatar/1001-1718960000000.png
+        String objectKey = props.getFolder() + "/" +userId + "-" + System.currentTimeMillis() + ext;
+        //构建 OSS 客户端
         OSS client = new OSSClientBuilder().build(props.getEndpoint(), props.getAccessKeyId(), props.getAccessKeySecret());
-
+        //执行文件上传
         try {
             PutObjectRequest request = new PutObjectRequest(props.getBucket(), objectKey, file.getInputStream());
             client.putObject(request);
@@ -45,6 +48,8 @@ public class OssStorageService {
         }
 
         return publicUrl(objectKey);
+
+
     }
 
     private String publicUrl(String objectKey) {
@@ -64,18 +69,24 @@ public class OssStorageService {
      * @return 可直接用于 PUT 上传的预签名 URL
      */
     public String generatePresignedPutUrl(String objectKey, String contentType, int expiresInSeconds) {
+        //校验对象存储参数
         ensureConfigured();
+        //创建OSS客户端实例
         OSS client = new OSSClientBuilder().build(props.getEndpoint(), props.getAccessKeyId(), props.getAccessKeySecret());
+        //计算url过期时间
         try {
-            Date expiration = new Date(System.currentTimeMillis() + expiresInSeconds * 1000L);
+            Date exp = new Date(System.currentTimeMillis() + expiresInSeconds * 1000L);
+            //构建预签名请求对象
             GeneratePresignedUrlRequest request = new GeneratePresignedUrlRequest(props.getBucket(), objectKey, HttpMethod.PUT);
-            request.setExpiration(expiration);
-            if (contentType != null && !contentType.isBlank()) {
+            request.setExpiration(exp);
+            //可选设置 Content-Type 约束 一旦设置了 Content-Type，它就会被纳入签名计算。后续前端上传时，请求头里的 Content-Type 必须和这里完全一致，否则 OSS 会校验签名失败，返回 403 错误
+            if(contentType != null && !contentType.isBlank()){
                 request.setContentType(contentType);
             }
+            //生成并返回预签名 URL
             URL url = client.generatePresignedUrl(request);
             return url.toString();
-        } finally {
+        } finally{
             client.shutdown();
         }
     }
