@@ -1,5 +1,6 @@
 package com.tongji.relation.service.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.tongji.relation.mapper.RelationMapper;
 import com.tongji.relation.service.RelationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -82,25 +83,33 @@ public class RelationServiceImpl implements RelationService {
     @Override
     @Transactional
     public boolean follow(long fromUserId, long toUserId) {
-        // Lua 脚本令牌桶限流
+        //lua 脚本进行令牌桶限流
         Long ok = redis.execute(tokenScript, List.of("rl:follow:" + fromUserId), "100", "1");
-        if (ok == 0L) {
+
+        if(ok == 0L || ok ==null){
             return false;
         }
-
+        //构造关系id
         long id = ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
-        int inserted = mapper.insertFollowing(id, fromUserId, toUserId, 1);
 
-        if (inserted > 0) {
+        //将关注信息插入following表
+        int insert = mapper.insertFollowing(id, fromUserId, toUserId, 1);
+        //判断是否插入成功，插入成功将事件写入outbox表
+        if(insert > 0){
             try {
-                Long outId = ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
-                String payload = objectMapper.writeValueAsString(new RelationEvent("FollowCreated", fromUserId, toUserId, id));
-                outboxMapper.insert(outId, "following", id, "FollowCreated", payload);
-            } catch (Exception ignored) {}
+                long outId = ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
+                //构建payload
+                String payload = objectMapper.writeValueAsString(new RelationEvent("followCreated", fromUserId, toUserId, id));
 
+                //写入outbox表
+                outboxMapper.insert(outId,"following",id,"followCreated",payload);
+            } catch (Exception e) {
+
+            }
             return true;
         }
         return false;
+
     }
 
     /**

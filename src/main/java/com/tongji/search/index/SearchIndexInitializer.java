@@ -12,6 +12,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import jakarta.annotation.PostConstruct;
 
+import java.io.IOException;
+
 /**
  * 搜索索引初始化：应用启动时确保索引与 Mapping 存在。
  * 注意：title/body 使用 IK 分词器，需在 ES 集群安装 analysis-ik 插件。
@@ -23,13 +25,14 @@ public class SearchIndexInitializer {
     private static final String INDEX = "zhiguang_content_index";
 
     @PostConstruct
-    public void ensureIndex() {
+    void ensureIndex(){
+
+        //幂等检查索引是否存在
         try {
             boolean exists = es.indices().exists(e -> e.index(INDEX)).value();
-            if (exists) {
-                return;
+            if(exists){
+              return;
             }
-
             es.indices().create(c -> c.index(INDEX).mappings(m -> m
                     .properties("content_id", Property.of(p -> p.long_(LongNumberProperty.of(b -> b))))
                     .properties("content_type", Property.of(p -> p.keyword(KeywordProperty.of(b -> b))))
@@ -51,8 +54,10 @@ public class SearchIndexInitializer {
                     .properties("is_top", Property.of(p -> p.keyword(KeywordProperty.of(b -> b))))
                     .properties("title_suggest", Property.of(p -> p.completion(CompletionProperty.of(b -> b)))
                     )));
-        } catch (Exception ignored) {
+
+        } catch (IOException e) {
             // 忽略异常以保证应用启动；索引可能由后续写入动态创建，但 Mapping 将不完整
+
         }
     }
 }

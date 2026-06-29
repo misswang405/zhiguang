@@ -6,10 +6,9 @@ import co.elastic.clients.elasticsearch._types.SortOptions;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.FieldValueFactorModifier;
 import co.elastic.clients.elasticsearch._types.query_dsl.FunctionBoostMode;
-import co.elastic.clients.elasticsearch.core.search.HighlightField;
-import co.elastic.clients.elasticsearch.core.search.Suggestion;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
+import co.elastic.clients.elasticsearch.core.search.*;
 import co.elastic.clients.util.NamedValue;
-import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.tongji.knowpost.api.dto.FeedItemResponse;
 import com.tongji.counter.service.CounterService;
 import com.tongji.search.api.dto.SearchResponse;
@@ -61,45 +60,37 @@ public class SearchServiceImpl implements SearchService {
         // 完整包名，不然和自定义的 SearchResponse 冲突
         co.elastic.clients.elasticsearch.core.SearchResponse<Map<String, Object>> resp;
         try {
-            resp = es.search(s -> {
-                var b = s.index(INDEX)
-                        .size(size)
-                        // 召回与加权：先构造 bool 查询，再用 function_score 做互动数据加权
-                        .query(qb -> qb.functionScore(fs -> fs
-                                .query(qb2 -> qb2.bool(bq -> {
-                                    bq.must(m -> m.multiMatch(mm -> mm.query(q)
-                                            .fields("title^3", "body")));
-                                    bq.filter(f -> f.term(t -> t.field("status")
-                                            .value(v -> v.stringValue("published"))));
+           resp = es.search(s -> {
+               var b = s.index(INDEX)
+                       .size(size)
+                       .query(qb -> qb.functionScore(fs -> fs
+                               .query(qb2 ->qb2.bool(bq -> {
+                                   bq.must(m -> m.multiMatch(mm -> mm.query(q).fields("title^3","body")));
+                                   bq.filter(f -> f.term(t -> t.field("status").value(v -> v.stringValue("published"))));
+                                   if(tags != null && !tags.isEmpty()){
+                                       bq.filter(f -> f.terms(t -> t.field("tags").terms(tv -> tv.value(tags.stream().map(FieldValue::of).toList()))));
+                                   }
+                                   return bq;
+                               }))
+                               .functions(fn -> fn.fieldValueFactor(fvf ->fvf.field("like_count")
+                                       .modifier(FieldValueFactorModifier.Log1p)).weight(2.0))
+                               .functions(fn -> fn.fieldValueFactor(fvf ->fvf.field("view_count")
+                                       .modifier(FieldValueFactorModifier.Log1p)).weight(1.0))
+                               .boostMode(FunctionBoostMode.Sum)
 
-                                    if (tags != null && !tags.isEmpty()) {
-                                        bq.filter(f -> f.terms(t -> t.field("tags")
-                                                .terms(tv -> tv.value(tags.stream().map(FieldValue::of).toList()))));
-                                    }
-                                    return bq;
-                                }))
-                                // 对点赞数收藏数设置权重
-                                .functions(fn -> fn.fieldValueFactor(fvf -> fvf.field("like_count")
-                                        .modifier(FieldValueFactorModifier.Log1p))
-                                        .weight(2.0))
-                                .functions(fn -> fn.fieldValueFactor(fvf -> fvf.field("view_count")
-                                        .modifier(FieldValueFactorModifier.Log1p))
-                                        .weight(1.0))
-                                .boostMode(FunctionBoostMode.Sum)
-                        ))
-                        // 返回 title/body 高亮片段，后续合并为 snippet
-                        .highlight(h -> h
-                                .fields(new NamedValue<>("title", new HighlightField.Builder().build()))
-                                .fields(new NamedValue<>("body", new HighlightField.Builder().build()))
-                        )
-                        .sort(sorts);
-                // 游标分页：携带上一次最后命中的 sort 值
-                if (afterValues != null && !afterValues.isEmpty()) {
-                    b = b.searchAfter(afterValues);
-                }
+                       ))
+                       //返回title/body高亮片段，后续合并为snippet
+                       .highlight(h -> h.fields(new NamedValue<>("title",new HighlightField.Builder().build()))
+                               .fields(new NamedValue<>("body",new HighlightField.Builder().build())))
 
-                return b;
-            }, (Class<Map<String, Object>>)(Class<?>) Map.class);
+                       .sort(sorts);
+               if(afterValues != null && !afterValues.isEmpty()){
+                   b = b.searchAfter(afterValues);
+               }
+               return b;
+
+           },(Class<Map<String,Object>>)(Class<?>)Map.class);
+
         } catch (Exception e) {
             return new SearchResponse(Collections.emptyList(), null, false);
         }
@@ -165,24 +156,28 @@ public class SearchServiceImpl implements SearchService {
     public SuggestResponse suggest(String prefix, int size) {
         co.elastic.clients.elasticsearch.core.SearchResponse<Map<String, Object>> resp;
         try {
-            resp = es.search(s -> s.index(INDEX)
-                    .suggest(sug -> sug.suggesters("title_suggest",
-                            sc -> sc.prefix(prefix).completion(c -> c.field("title_suggest").size(size))))
-                    , (Class<Map<String, Object>>)(Class<?>) Map.class);
+           resp = es.search(s -> s.index(INDEX).suggest(
+                   sug -> sug.suggesters("title_suggest",
+                           sc -> sc.prefix(prefix).completion(
+                                   c -> c.field("title_suggest").size(size)))
+           ),(Class<Map<String, Object>>) (Class<?>)Map.class);
         } catch (Exception e) {
             return new SuggestResponse(Collections.emptyList());
         }
         List<String> items = new ArrayList<>();
         try {
+           //获取建议结果跟对象
             var sugg = resp.suggest();
+            //按建议器名称取出分片结果
             List<Suggestion<Map<String, Object>>> entry = sugg == null ? null : sugg.get("title_suggest");
-            if (entry != null) {
+            if(entry != null){
+                //遍历每个分片
                 for (var s : entry) {
                     var comp = s.completion();
-                    if (comp != null && comp.options() != null) {
-                        for (var opt : comp.options()) {
-                            String text = opt.text();
-                            if (text != null && !text.isBlank()) {
+                    if(comp != null && comp.options() != null){
+                        for (var o : comp.options()) {
+                            String text = o.text();
+                            if(text != null && !text.isBlank()){
                                 items.add(text);
                             }
                         }
