@@ -65,10 +65,13 @@ public class SearchServiceImpl implements SearchService {
                        .size(size)
                        .query(qb -> qb.functionScore(fs -> fs
                                .query(qb2 ->qb2.bool(bq -> {
-                                   bq.must(m -> m.multiMatch(mm -> mm.query(q).fields("title^3","body")));
-                                   bq.filter(f -> f.term(t -> t.field("status").value(v -> v.stringValue("published"))));
+                                   bq.must(m -> m.multiMatch(
+                                           mm -> mm.query(q).fields("title^3","body")));
+                                   bq.filter(f -> f.term(t -> t.field("status").value(
+                                           v -> v.stringValue("published"))));
                                    if(tags != null && !tags.isEmpty()){
-                                       bq.filter(f -> f.terms(t -> t.field("tags").terms(tv -> tv.value(tags.stream().map(FieldValue::of).toList()))));
+                                       bq.filter(f -> f.terms(t -> t.field("tags").terms(
+                                               tv -> tv.value(tags.stream().map(FieldValue::of).toList()))));
                                    }
                                    return bq;
                                }))
@@ -98,6 +101,8 @@ public class SearchServiceImpl implements SearchService {
         List<FeedItemResponse> items = new ArrayList<>();
         List<Hit<Map<String, Object>>> hits = resp.hits() == null ? Collections.emptyList() : resp.hits().hits();
 
+
+        //遍历单条命中文档
         for (Hit<Map<String, Object>> hit : hits) {
             Map<String, Object> source = hit.source();
             if (source == null) {
@@ -106,6 +111,7 @@ public class SearchServiceImpl implements SearchService {
             String id = asString(source.get("content_id"));
             String title = asString(source.get("title"));
             String descriptionFromDoc = asString(source.get("description"));
+            //搜索摘要的降级策略（核心体验设计）  高亮命中片段 > 文档原始描述
             String snippet = buildSnippet(hit);
             String description = (snippet != null && !snippet.isBlank()) ? snippet : descriptionFromDoc;
             List<String> tagList = asStringList(source.get("tags"));
@@ -116,9 +122,13 @@ public class SearchServiceImpl implements SearchService {
             String tagJson = asString(source.get("author_tag_json"));
             Long likeCount = asLong(source.get("like_count"));
             Long favoriteCount = asLong(source.get("favorite_count"));
-            Boolean liked = currentUserIdNullable != null && counterService.isLiked("knowpost", id, currentUserIdNullable);
-            Boolean faved = currentUserIdNullable != null && counterService.isFaved("knowpost", id, currentUserIdNullable);
-            items.add(new FeedItemResponse(
+
+//            用户互动状态回填（实时数据解耦）
+            Boolean liked = currentUserIdNullable != null && counterService.isLiked("knowpost",
+                    id, currentUserIdNullable);
+            Boolean faved = currentUserIdNullable != null && counterService.isFaved("knowpost",
+                    id, currentUserIdNullable);
+            items.add(new FeedItemResponse(   //响应为首页单条feed记录
                     id,
                     title,
                     description,
@@ -142,7 +152,8 @@ public class SearchServiceImpl implements SearchService {
             List<FieldValue> sv = hits.getLast().sort();
             if (sv != null && !sv.isEmpty()) {
                 List<String> parts = sv.stream().map(this::fieldValueToString).collect(Collectors.toList());
-                nextAfter = Base64.getUrlEncoder().withoutPadding().encodeToString(String.join(",", parts).getBytes());
+                nextAfter = Base64.getUrlEncoder().withoutPadding().encodeToString(String.join(",", parts)
+                        .getBytes());
             }
         }
 
@@ -151,39 +162,60 @@ public class SearchServiceImpl implements SearchService {
 
     /**
      * 联想建议：Completion Suggester，取 title_suggest 的候选文本。
+     *
      */
+
+
+//    "suggest": {
+//        "title_suggest": [  // 这行就是 entry 对应的列表
+//        { /* 分片1的结果 */ },
+//    {
+//        "text": "前缀",
+//            "offset": 0,
+//            "length": 2,
+//            "options": [  // 这行就是 comp.options() 对应的列表
+//        { "text": "词条1", "_score": 10 },
+//        { "text": "词条2", "_score": 9 }
+//  ]
+//    }
+//        { /* 分片2的结果 */ }
+//  ]
+//    }
     @SuppressWarnings("unchecked")
     public SuggestResponse suggest(String prefix, int size) {
         co.elastic.clients.elasticsearch.core.SearchResponse<Map<String, Object>> resp;
         try {
-           resp = es.search(s -> s.index(INDEX).suggest(
-                   sug -> sug.suggesters("title_suggest",
-                           sc -> sc.prefix(prefix).completion(
-                                   c -> c.field("title_suggest").size(size)))
-           ),(Class<Map<String, Object>>) (Class<?>)Map.class);
+          resp = es.search(s -> s.index(INDEX).suggest(sug -> sug.suggesters("title_suggest",
+                  sc -> sc.prefix(prefix).completion(c -> c.field("title_suggest").size(10))
+                  )),(Class<Map<String, Object>>) (Class<?>)Map.class);
         } catch (Exception e) {
             return new SuggestResponse(Collections.emptyList());
         }
         List<String> items = new ArrayList<>();
         try {
-           //获取建议结果跟对象
-            var sugg = resp.suggest();
-            //按建议器名称取出分片结果
-            List<Suggestion<Map<String, Object>>> entry = sugg == null ? null : sugg.get("title_suggest");
+            //获取建议器
+            var suggest = resp.suggest();
+            //按建议器名称取出分片结果列表
+            List<Suggestion<Map<String, Object>>> entry = suggest == null ? null : suggest.get("title_suggest");
             if(entry != null){
-                //遍历每个分片
-                for (var s : entry) {
-                    var comp = s.completion();
-                    if(comp != null && comp.options() != null){
-                        for (var o : comp.options()) {
+                for (var e : entry) {
+                   //取出 Completion 类型的专属结果体
+                    var cmp = e.completion();
+                    if(cmp != null && cmp.options() != null){
+                        for (var o : cmp.options()) {
+                            //获取词条，并判断是否为非空
                             String text = o.text();
                             if(text != null && !text.isBlank()){
-                                items.add(text);
+                                items.add(o.text());
                             }
+
                         }
+
                     }
                 }
             }
+
+
         } catch (Exception ignored) {}
         return new SuggestResponse(items);
     }
@@ -213,30 +245,37 @@ public class SearchServiceImpl implements SearchService {
      * 解析 Base64URL 游标为 sort 值数组，按顺序还原各 FieldValue。
      */
     private List<FieldValue> parseAfter(String after) {
-        if (after == null || after.isBlank()) {
+       //1.判断前端传来的游标是否为空，为空直接返回
+        if(after == null || after.isBlank()){
             return null;
         }
-
         try {
-            String decoded = new String(Base64.getUrlDecoder().decode(after));
-            String[] parts = decoded.split(",");
-            List<FieldValue> out = new ArrayList<>(parts.length);
+            //2. 解析Base64编码
+            byte[] decodeBytes = Base64.getUrlDecoder().decode(after);
+            //将解码后的byte数组转为字符串
+            String decode = new String(decodeBytes);
+            //3.将原始字符串按“，”分隔
+            String[] parts = decode.split(",");
+            List<FieldValue> fieldValues = new ArrayList<>(parts.length);
 
+            //遍历分隔后的字符串
             for (int i = 0; i < parts.length; i++) {
                 String p = parts[i];
-                if (i == 0) {
-                    out.add(FieldValue.of(Double.parseDouble(p)));
-                } else if (i == 1) {
-                    out.add(FieldValue.of(Long.parseLong(p)));
-                } else {
-                    out.add(FieldValue.of(Long.parseLong(p)));
+                if(i == 0){
+                    // 第0位字段：固定解析为 Double 浮点型
+                    fieldValues.add(FieldValue.of(Double.parseDouble(p)));
+                }else{
+                    fieldValues.add(FieldValue.of(Long.parseLong(p)));
                 }
             }
-
-            return out;
+            return fieldValues;
         } catch (Exception e) {
-            return null;
+            // 5. 捕获全部异常，解析失败统一返回null
+            // 可能异常场景：Base64非法字符、数字转换失败、空分割片段等
+           return null;
         }
+
+
     }
 
     /**

@@ -58,7 +58,7 @@ public class StorageController {
         String objectKey;
         String ext = normalizeExt(request.ext(), request.contentType(), scene);
         if("konw_context".equals(scene)){
-            objectKey = "/postId" + postId +"/context"+ext;
+            objectKey = "/postId" + postId + "/context" + ext;
         } else if ("konw_image".equals(scene)) {
             String date = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneId.of("UTC")).format(Instant.now());
             String rand = UUID.randomUUID().toString().replaceAll("-", "").substring(0, 8);

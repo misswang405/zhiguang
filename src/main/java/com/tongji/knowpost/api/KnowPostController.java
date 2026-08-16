@@ -42,7 +42,7 @@ public class KnowPostController {
      * 上传内容成功后回传确认，写入对象存储信息。
      */
    @PostMapping("/{id}/content/confirm")
-   public ResponseEntity<Void> confirmContent(@RequestParam("id") Long id,
+   public ResponseEntity<Void> confirmContent(@PathVariable("id") long id,
                                               @Valid @RequestBody KnowPostContentConfirmRequest request,
                                               @AuthenticationPrincipal Jwt jwt){
        long userId = jwtService.extractUserId(jwt);

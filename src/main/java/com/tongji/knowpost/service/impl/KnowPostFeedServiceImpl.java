@@ -508,4 +508,30 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
             redis.expire(key, Duration.ofSeconds(target));
         }
     }
+
+    /**
+     * Invalidate all "My Posts" feed caches for a given user.
+     * <p>
+     * Clears both Redis page caches and Caffeine local caches so the feed
+     * reflects the latest state after delete/publish/visibility changes.
+     * </p>
+     *
+     * @param userId the user whose feed cache should be invalidated
+     */
+    @Override
+    public void invalidateUserFeed(long userId) {
+        // Clear Redis page caches for all pages of this user
+        String pattern = "feed:mine:" + userId + ":*";
+        try {
+            var keys = redis.keys(pattern);
+            if (keys != null && !keys.isEmpty()) {
+                redis.delete(keys);
+            }
+        } catch (Exception ignored) {
+            // Redis failure should not block the main flow
+        }
+
+        // Clear Caffeine local cache entries for this user
+        feedMineCache.asMap().keySet().removeIf(k -> k.startsWith("feed:mine:" + userId + ":"));
+    }
 }

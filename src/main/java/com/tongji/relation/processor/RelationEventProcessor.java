@@ -28,14 +28,15 @@ public class RelationEventProcessor {
      * @param evt 关系事件
      */
     public void process(RelationEvent evt) {
-        String dk = "dedup:rel:" + evt.type() + ":" + evt.fromUserId() + ":" + evt.toUserId() + ":" + (evt.id() == null ? "0" : String.valueOf(evt.id()));
+        String dk = "dedup:rel:" + evt.type() + ":" + evt.fromUserId() + ":" + evt.toUserId() + ":" +
+                (evt.id() == null ? "0" : String.valueOf(evt.id()));
         Boolean first = redis.opsForValue().setIfAbsent(dk, "1", Duration.ofMinutes(10));
 
         // 非首次（存在去重键）直接返回，保证消息幂等
         if (first == null || !first) {
             return;
         }
-        if ("FollowCreated".equals(evt.type())) {
+        if ("followCreated".equals(evt.type())) {
             // 异步插入粉丝表
             mapper.insertFollower(evt.id(), evt.toUserId(), evt.fromUserId(), 1);
             long now = System.currentTimeMillis();

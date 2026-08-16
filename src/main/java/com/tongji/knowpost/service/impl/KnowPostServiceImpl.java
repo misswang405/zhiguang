@@ -3,6 +3,7 @@ package com.tongji.knowpost.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.tongji.counter.service.UserCounterService;
 import com.tongji.knowpost.service.KnowPostService;
+import com.tongji.knowpost.service.KnowPostFeedService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tongji.common.exception.BusinessException;
@@ -53,6 +54,7 @@ public class KnowPostServiceImpl implements KnowPostService {
     private final ConcurrentHashMap<String, Object> singleFlight = new ConcurrentHashMap<>();
     private final RagIndexService ragIndexService;
     private final OutboxMapper outboxMapper;
+    private final KnowPostFeedService feedService;
 
     // 手动编写构造器，Spring的@Qualifier直接标注在参数上（核心）
     public KnowPostServiceImpl(
@@ -66,7 +68,8 @@ public class KnowPostServiceImpl implements KnowPostService {
             @Qualifier("knowPostDetailCache") Cache<String, KnowPostDetailResponse> knowPostDetailCache,
             HotKeyDetector hotKey,
             RagIndexService ragIndexService,
-            OutboxMapper outboxMapper
+            OutboxMapper outboxMapper,
+            KnowPostFeedService feedService
     ) {
         this.mapper = mapper;
         this.idGen = idGen;
@@ -79,6 +82,7 @@ public class KnowPostServiceImpl implements KnowPostService {
         this.hotKey = hotKey;
         this.ragIndexService = ragIndexService;
         this.outboxMapper = outboxMapper;
+        this.feedService = feedService;
     }
     /**
      * 创建草稿并返回新 ID。
@@ -113,9 +117,11 @@ public class KnowPostServiceImpl implements KnowPostService {
                 .id(id)
                 .creatorId(creatorId)
                 .contentObjectKey(objectKey)
+                .contentUrl(publicUrl(objectKey))
                 .contentEtag(etag)
                 .contentSize(size)
                 .contentSha256(sha256)
+                .updateTime(Instant.now())
                 .build();
 
         int update = mapper.updateContent(post);
@@ -201,6 +207,9 @@ public class KnowPostServiceImpl implements KnowPostService {
         } catch (Exception e) {
             log.warn("Pre-index after publish failed, post {}: {}", id, e.getMessage());
         }
+
+        // ???? Feed ??????????????
+        feedService.invalidateUserFeed(creatorId);
     }
 
     /**
@@ -237,6 +246,9 @@ public class KnowPostServiceImpl implements KnowPostService {
         }
 
         invalidateCache(id);
+
+        // ???? Feed ??????????????????
+        feedService.invalidateUserFeed(creatorId);
     }
 
     /**
@@ -261,6 +273,9 @@ public class KnowPostServiceImpl implements KnowPostService {
         }
 
         invalidateCache(id);
+
+        // Clear user feed cache so deleted post disappears from list
+        feedService.invalidateUserFeed(creatorId);
     }
 
     private boolean isValidVisible(String visible) {

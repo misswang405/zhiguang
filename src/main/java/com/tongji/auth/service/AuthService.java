@@ -82,17 +82,17 @@ public class AuthService {
         //对手机号格式和邮箱格式进行数据清洗
         String normalized = normalizeIdentifier(request.identifierType(), request.identifier());
         //判断用户标识是否存在
-        boolean exist = identifierExists(request.identifierType(), request.identifier());
+        boolean exist = identifierExists(request.identifierType(), normalized);
         //注册场景下用户已存在，抛出异常
         if (request.scene() == VerificationScene.REGISTER && exist) {
             throw new BusinessException(ErrorCode.IDENTIFIER_EXISTS);
         }
         //登录场景下用户标识不存在
-        if (request.scene() == VerificationScene.LOGIN || request.scene() == VerificationScene.RESET_PASSWORD && !exist) {
+        if ((request.scene() == VerificationScene.LOGIN || request.scene() == VerificationScene.RESET_PASSWORD) && !exist) {
             throw new BusinessException(ErrorCode.IDENTIFIER_NOT_FOUND);
         }
 
-        SendCodeResult sendCodeResult = verificationService.sendCode(request.scene(), request.identifier());
+        SendCodeResult sendCodeResult = verificationService.sendCode(request.scene(), normalized);
         return new SendCodeResponse(sendCodeResult.identifier(),sendCodeResult.scene(),sendCodeResult.expireSeconds());
     }
 
@@ -116,7 +116,7 @@ public class AuthService {
         //清洗手机号格式或邮箱格式
         String identifier = normalizeIdentifier(request.identifierType(), request.identifier());
         //验证码校验
-        ensureVerificationSuccess(verificationService.verify(VerificationScene.REGISTER,request.identifier(),request.code()));
+        ensureVerificationSuccess(verificationService.verify(VerificationScene.REGISTER, identifier, request.code()));
         //创建用户对象
         User user = User.builder()
                 .phone(request.identifierType() == IdentifierType.PHONE ? identifier : null)

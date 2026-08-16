@@ -86,7 +86,7 @@ public class RelationServiceImpl implements RelationService {
         //lua 脚本进行令牌桶限流
         Long ok = redis.execute(tokenScript, List.of("rl:follow:" + fromUserId), "100", "1");
 
-        if(ok == 0L || ok ==null){
+        if(ok == 0L || ok == null){
             return false;
         }
         //构造关系id

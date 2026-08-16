@@ -90,7 +90,7 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
         //校验code是否一致
         if(storedCode.equals(code)){
             redisTemplate.delete(key);
-            return new VerificationCheckResult(VerificationCodeStatus.MISMATCH,attempts,maxAttempts);
+            return new VerificationCheckResult(VerificationCodeStatus.SUCCESS, attempts, maxAttempts);
         }
 
         //更新尝试次数并存入redis
@@ -100,11 +100,11 @@ public class RedisVerificationCodeStore implements VerificationCodeStore {
         //判断当前尝试次数是否大于最大尝试次数
         if(updateAttempts >= maxAttempts){
             //如果本次错误后达到了最大尝试次数，给 key 设置 30 分钟过期时间（相当于锁定 30 分钟无法重试）
-            redisTemplate.expire(key,Duration.ofMillis(30));
+            redisTemplate.expire(key, Duration.ofMinutes(30));
             return new VerificationCheckResult(VerificationCodeStatus.TOO_MANY_ATTEMPTS,updateAttempts,maxAttempts);
         }
 
-        return new VerificationCheckResult(VerificationCodeStatus.MISMATCH,updateAttempts,attempts);
+        return new VerificationCheckResult(VerificationCodeStatus.MISMATCH, updateAttempts, maxAttempts);
 
     }
 
