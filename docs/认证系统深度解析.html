@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知光平台 · 认证系统深度解析（双令牌 + Spring Security）</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --bg2: #0f1a2e;
+    --panel: #111d33;
+    --panel2: #16233d;
+    --line: #243550;
+    --text: #dbe6f5;
+    --muted: #8ea3c0;
+    --cyan: #22d3ee;
+    --blue: #60a5fa;
+    --violet: #a78bfa;
+    --amber: #fbbf24;
+    --emerald: #34d399;
+    --rose: #fb7185;
+    --mono: "Cascadia Code", Consolas, "JetBrains Mono", Menlo, monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: radial-gradient(1200px 600px at 20% -10%, #16294d 0%, var(--bg) 45%) fixed, var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.7;
+    font-size: 15px;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(11, 18, 32, .88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav .wrap { display: flex; align-items: center; gap: 16px; height: 54px; overflow-x: auto; white-space: nowrap; }
+  nav .brand { font-weight: 700; color: var(--cyan); letter-spacing: .5px; }
+  nav a.navlink { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+  nav a.navlink:hover { color: var(--text); text-decoration: none; }
+
+  header.hero { padding: 60px 0 38px; }
+  .hero h1 { font-size: 32px; line-height: 1.35; letter-spacing: .5px; }
+  .hero h1 .hl { background: linear-gradient(90deg, var(--cyan), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .sub { color: var(--muted); margin-top: 12px; max-width: 980px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 28px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .stat .n { font-size: 25px; font-weight: 700; color: var(--cyan); font-family: var(--mono); }
+  .stat .l { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+  section { padding: 44px 0 6px; scroll-margin-top: 62px; }
+  .sec-title { font-size: 23px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sec-title .tag {
+    font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: rgba(34, 211, 238, .12); color: var(--cyan); border: 1px solid rgba(34, 211, 238, .3);
+  }
+  .sec-desc { color: var(--muted); margin-bottom: 20px; max-width: 1000px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h3 { font-size: 16px; margin-bottom: 8px; color: var(--cyan); }
+  .card p, .card li { color: var(--muted); font-size: 14px; }
+  .card ul { padding-left: 18px; margin-top: 6px; }
+  .card li { margin: 4px 0; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; margin: 2px 3px 2px 0; }
+  .pill.cyan { background: rgba(34,211,238,.12); color: var(--cyan); border: 1px solid rgba(34,211,238,.3); }
+  .pill.emerald { background: rgba(52,211,153,.12); color: var(--emerald); border: 1px solid rgba(52,211,153,.3); }
+  .pill.amber { background: rgba(251,191,36,.12); color: var(--amber); border: 1px solid rgba(251,191,36,.3); }
+  .pill.rose { background: rgba(251,113,133,.12); color: var(--rose); border: 1px solid rgba(251,113,133,.3); }
+  .pill.violet { background: rgba(167,139,250,.12); color: var(--violet); border: 1px solid rgba(167,139,250,.3); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--panel2); color: var(--cyan); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  td code, p code, li code, .fc code { font-family: var(--mono); font-size: 12.5px; background: rgba(96,165,250,.12); color: #a5d0ff; padding: 1px 5px; border-radius: 5px; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+
+  pre.code {
+    background: #0a1424; border: 1px solid var(--line); border-radius: 12px;
+    padding: 15px 17px; overflow-x: auto; font-family: var(--mono); font-size: 12.6px; line-height: 1.62;
+    white-space: pre;
+  }
+  pre.code .c { color: #64748b; }
+  pre.code .k { color: #c4b5fd; }
+  pre.code .s { color: #86efac; }
+  pre.code .f { color: #7dd3fc; }
+  pre.code .n { color: #fbbf24; }
+
+  /* ---------- step: code + explanation ---------- */
+  .step-title { display: flex; align-items: center; gap: 10px; margin: 26px 0 12px; font-size: 17px; font-weight: 700; color: var(--text); }
+  .step-title .sn {
+    flex: 0 0 auto; width: 27px; height: 27px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--cyan), var(--blue)); color: #06121f;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800;
+  }
+  .step-title .where { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; margin-left: auto; }
+  .step {
+    display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 16px; margin: 0 0 16px;
+  }
+  @media (max-width: 960px) { .step { grid-template-columns: 1fr; } }
+  .code-panel { background: #0a1424; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
+  .code-panel .code-title {
+    background: var(--panel2); color: var(--cyan); font-family: var(--mono); font-size: 12px;
+    padding: 8px 14px; border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap;
+  }
+  .code-panel pre { border: none; border-radius: 0; border-top: none; }
+  .explain-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .explain-panel h4 { color: var(--text); font-size: 14.5px; margin-bottom: 7px; }
+  .explain-panel p, .explain-panel li { color: var(--muted); font-size: 13.5px; margin: 5px 0; }
+  .explain-panel ul { padding-left: 18px; }
+  .explain-panel b { color: var(--text); }
+  .explain-panel .why { color: var(--amber); font-size: 13px; }
+
+  /* ---------- svg figure ---------- */
+  .fig { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 14px 0; overflow-x: auto; }
+  .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  .fig .cap { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  .box { rx: 9; ry: 9; }
+  .t-box { fill: #0e2a45; stroke: #1f6f9e; stroke-width: 1.2; }
+  .i-box { fill: #0d2f2b; stroke: #18906f; stroke-width: 1.2; }
+  .o-box { fill: #2b1e3f; stroke: #7c5cbf; stroke-width: 1.2; }
+  .a-box { fill: #352417; stroke: #c28a2f; stroke-width: 1.2; }
+  .g-box { fill: #3d1f2b; stroke: #d05a77; stroke-width: 1.2; }
+  .t { fill: #cfeafd; font-size: 12.5px; font-family: var(--sans); font-weight: 600; }
+  .t2 { fill: #8fb4cf; font-size: 10.5px; font-family: var(--sans); }
+  .lbl { fill: #8ea3c0; font-size: 11px; font-family: var(--sans); }
+  .arrow { stroke: #5c7a9e; stroke-width: 1.4; fill: none; }
+  .arrow-t { fill: #5c7a9e; font-size: 10.5px; font-family: var(--sans); }
+  .dash { stroke-dasharray: 5 4; }
+
+  /* ---------- vertical flow ---------- */
+  .flow { margin: 18px 0 4px; }
+  .fstep { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 14px; position: relative; padding-bottom: 16px; }
+  .fstep::before {
+    content: ""; position: absolute; left: 22px; top: 46px; bottom: 0; width: 2px;
+    background: linear-gradient(var(--line), transparent);
+  }
+  .fstep:last-child::before { display: none; }
+  .fn {
+    width: 46px; height: 46px; border-radius: 50%; z-index: 1;
+    background: linear-gradient(135deg, var(--cyan), var(--blue)); color: #06121f;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 800; font-family: var(--mono);
+  }
+  .fc { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 16px; }
+  .fc h4 { font-size: 14.5px; color: var(--text); margin-bottom: 3px; }
+  .fc h4 .who { font-family: var(--mono); font-size: 11.5px; color: var(--cyan); font-weight: 400; margin-left: 8px; }
+  .fc p, .fc li { color: var(--muted); font-size: 13.5px; margin: 3px 0; }
+  .fc ul { padding-left: 18px; }
+
+  .callout { border-radius: 12px; padding: 14px 18px; margin: 12px 0; border: 1px solid; font-size: 14px; }
+  .callout.warn { background: rgba(251,191,36,.07); border-color: rgba(251,191,36,.35); color: #fde68a; }
+  .callout.info { background: rgba(96,165,250,.07); border-color: rgba(96,165,250,.35); color: #bfdbfe; }
+  .callout.good { background: rgba(52,211,153,.07); border-color: rgba(52,211,153,.35); color: #a7f3d0; }
+  .callout b { color: var(--text); }
+
+  footer { border-top: 1px solid var(--line); margin-top: 60px; padding: 30px 0 50px; color: var(--muted); font-size: 13px; }
+  .fileline { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <span class="brand">知光认证系统</span>
+    <a class="navlink" href="#spring-security">Spring Security</a>
+    <a class="navlink" href="#jwt">JWT 与双令牌</a>
+    <a class="navlink" href="#flows">认证流程</a>
+    <a class="navlink" href="#module">模块结构</a>
+    <a class="navlink" href="#code">代码讲解</a>
+    <a class="navlink" href="#security">安全特性</a>
+    <a class="navlink" href="#api">API 一览</a>
+    <a class="navlink" href="#config">配置参考</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>知光平台 · <span class="hl">认证系统</span>深度解析</h1>
+    <p class="sub">
+      本文档基于《1_认证系统.pdf》设计说明，并结合 <span class="mono">zhiguang_be</span> 项目
+      <span class="mono">src/main/java/com/tongji/auth/</span> 实际代码逐项核对而成。
+      内容覆盖 <b>Spring Security 框架原理</b>、<b>JWT 双令牌机制</b>、发送验证码 / 注册 / 登录 / 刷新 / 登出 /
+      重置密码 / 查询当前用户等全部业务流程，并为每个关键环节给出<b>真实代码片段 + 逐行讲解</b>。
+    </p>
+    <div class="stats">
+      <div class="stat"><div class="n">7</div><div class="l">对外 REST API</div></div>
+      <div class="stat"><div class="n">34</div><div class="l">auth 模块 Java 类</div></div>
+      <div class="stat"><div class="n">2</div><div class="l">令牌：Access + Refresh</div></div>
+      <div class="stat"><div class="n">15min</div><div class="l">Access Token 有效期</div></div>
+      <div class="stat"><div class="n">7 天</div><div class="l">Refresh Token 有效期</div></div>
+      <div class="stat"><div class="n">RS256</div><div class="l">非对称签名算法</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ 1. Spring Security ============ -->
+<section id="spring-security">
+  <h2 class="sec-title">一、Spring Security 框架介绍 <span class="tag">认证 + 授权 + 防护</span></h2>
+  <p class="sec-desc">
+    Spring Security 是 Spring 生态中专门负责「登录、权限、接口保护、安全防护」的框架。它的核心思路是：
+    在 HTTP 请求到达业务 Controller 之前，用一组 <b>Servlet 过滤器（Filter Chain）</b> 把请求拦截下来，
+    依次完成身份识别（你是谁）、会话管理、授权判断（你能做什么）以及 CSRF / CORS 等安全防护。
+  </p>
+  <div class="grid3">
+    <div class="card">
+      <h3>没有它，你要自己做什么</h3>
+      <ul>
+        <li>自己写登录校验、Session / Token 解析</li>
+        <li>自己写权限判断与拦截器</li>
+        <li>自己处理 CORS、CSRF、密码加密等细节</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>有了它，能力如何编排</h3>
+      <ul>
+        <li>认证架构：<span class="mono">AuthenticationManager</span> 统一入口</li>
+        <li>授权规则：声明式配置 <span class="mono">authorizeHttpRequests</span></li>
+        <li>防护能力：CSRF / CORS / Session 策略开箱即用</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>本项目如何使用</h3>
+      <ul>
+        <li><span class="mono">SecurityConfig</span> 配置过滤链与放行规则</li>
+        <li><span class="mono">oauth2ResourceServer</span> 开启 JWT 资源服务器</li>
+        <li><span class="mono">BCryptPasswordEncoder</span> 加密密码</li>
+        <li><span class="mono">@AuthenticationPrincipal Jwt</span> 注入当前用户</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">A</span>核心概念 <span class="where">Spring Security 六大抽象</span></h3>
+  <table>
+    <tr><th>核心抽象</th><th>职责</th><th>本项目的落地</th></tr>
+    <tr>
+      <td><code>SecurityFilterChain</code></td>
+      <td>一组有序 Filter，请求按顺序经过，任何一环可拦截或放行；一条链即一套安全策略。</td>
+      <td><code>SecurityConfig.securityFilterChain()</code></td>
+    </tr>
+    <tr>
+      <td><code>SecurityContextHolder</code></td>
+      <td>线程级「安全上下文」，保存当前请求的 <code>Authentication</code>（谁已认证）。</td>
+      <td>由资源服务器过滤器自动写入 JWT 解析结果</td>
+    </tr>
+    <tr>
+      <td><code>AuthenticationManager</code></td>
+      <td>认证入口，把未认证的凭证交给合适的 Provider 校验。</td>
+      <td>默认由 Security 自动装配（本项目走 JWT 资源服务器，不显式使用）</td>
+    </tr>
+    <tr>
+      <td><code>UserDetailsService</code></td>
+      <td>抽象「按用户名加载用户信息」，供表单/内存认证使用。</td>
+      <td>本项目改为自定义 <code>UserService.findByPhone/findByEmail</code> 查库</td>
+    </tr>
+    <tr>
+      <td><code>PasswordEncoder</code></td>
+      <td>密码哈希与比对，保证数据库只存不可逆哈希、不存明文。</td>
+      <td><code>BCryptPasswordEncoder(cost=12)</code></td>
+    </tr>
+    <tr>
+      <td><code>AuthorizationManager</code></td>
+      <td>授权决策：判断当前认证对象是否有权访问目标资源。</td>
+      <td><code>authorizeHttpRequests(...)</code> 规则 + <code>@EnableMethodSecurity</code></td>
+    </tr>
+  </table>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">B</span>请求如何穿过安全过滤链 <span class="where">SecurityFilterChain</span></h3>
+  <div class="fig">
+    <svg viewBox="0 0 1160 190" width="1160" height="190" role="img" aria-label="Spring Security 过滤器链">
+      <g>
+        <rect x="10" y="62" width="118" height="56" class="box a-box"/>
+        <text x="69" y="86" text-anchor="middle" class="t">客户端请求</text>
+        <text x="69" y="104" text-anchor="middle" class="t2">Authorization: Bearer JWT</text>
+      </g>
+      <line x1="128" y1="90" x2="150" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="150" y="62" width="140" height="56" class="box t-box"/>
+        <text x="220" y="86" text-anchor="middle" class="t">SecurityContextHolder</text>
+        <text x="220" y="104" text-anchor="middle" class="t2">保存/清理认证上下文</text>
+      </g>
+      <line x1="290" y1="90" x2="312" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="312" y="62" width="118" height="56" class="box t-box"/>
+        <text x="371" y="86" text-anchor="middle" class="t">CorsFilter</text>
+        <text x="371" y="104" text-anchor="middle" class="t2">跨域头处理</text>
+      </g>
+      <line x1="430" y1="90" x2="452" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="452" y="62" width="140" height="56" class="box g-box"/>
+        <text x="522" y="86" text-anchor="middle" class="t">CsrfFilter</text>
+        <text x="522" y="104" text-anchor="middle" class="t2">API 场景：禁用</text>
+      </g>
+      <line x1="592" y1="90" x2="614" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="614" y="62" width="152" height="56" class="box t-box"/>
+        <text x="690" y="86" text-anchor="middle" class="t">SessionManagement</text>
+        <text x="690" y="104" text-anchor="middle" class="t2">STATELESS 无状态</text>
+      </g>
+      <line x1="766" y1="90" x2="788" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="788" y="62" width="176" height="56" class="box i-box"/>
+        <text x="876" y="86" text-anchor="middle" class="t">BearerTokenAuthFilter</text>
+        <text x="876" y="104" text-anchor="middle" class="t2">JWT 验签 + 构造 Authentication</text>
+      </g>
+      <line x1="964" y1="90" x2="986" y2="90" class="arrow"/>
+
+      <g>
+        <rect x="986" y="62" width="150" height="56" class="box o-box"/>
+        <text x="1061" y="86" text-anchor="middle" class="t">AuthorizationFilter</text>
+        <text x="1061" y="104" text-anchor="middle" class="t2">放行 / 拒绝 403</text>
+      </g>
+
+      <g>
+        <rect x="430" y="140" width="260" height="36" class="box i-box"/>
+        <text x="560" y="163" text-anchor="middle" class="t">业务 Controller / 服务层</text>
+      </g>
+      <line x1="1061" y1="118" x2="1061" y2="140" class="arrow"/>
+      <line x1="560" y1="140" x2="560" y2="118" class="arrow dash"/>
+      <text x="695" y="134" class="arrow-t">认证通过后放行，请求进入 Controller</text>
+    </svg>
+    <div class="cap">图 1-1：Spring Security 过滤器链 —— 请求在到达 Controller 前依次经过各过滤器</div>
+  </div>
+
+  <div class="callout info">
+    <b>认证 vs 授权：</b>认证（Authentication）回答「你是谁」——本项目通过 JWT 签名与过期时间完成；
+    授权（Authorization）回答「你能做什么」——本项目用 <code>authorizeHttpRequests</code> 声明哪些路径公开、
+    哪些必须登录。两者都在过滤器链中完成，业务代码里只需用 <code>@AuthenticationPrincipal</code> 取当前用户。
+  </div>
+</section>
+
+<!-- ============ 6. 安全特性 ============ -->
+<section id="security">
+  <h2 class="sec-title">六、安全特性总览 <span class="tag">PDF 第 3 章 + 代码验证</span></h2>
+  <p class="sec-desc">《1_认证系统.pdf》第 3 章列出 7 项安全特性，以下逐一给出实现位置与代码证据。</p>
+  <table>
+    <tr><th>#</th><th>安全特性</th><th>实现位置</th><th>说明</th></tr>
+    <tr><td>1</td><td>RS256 非对称签名</td><td><code>AuthConfiguration</code> + <code>PemUtils</code></td><td>私钥签名、公钥验签，私钥不出服务端；支持多实例验签与密钥轮换（kid）。</td></tr>
+    <tr><td>2</td><td>Refresh Token 白名单</td><td><code>RedisRefreshTokenStore</code></td><td>jti 存 Redis（<code>auth:rt:{uid}:{jti}</code>），支持即时撤销与 TTL 自动过期。</td></tr>
+    <tr><td>3</td><td>令牌轮换</td><td><code>AuthService.refresh</code></td><td>每次刷新签发新 Refresh Token 并撤销旧 jti，被盗旧令牌无法重放。</td></tr>
+    <tr><td>4</td><td>BCrypt 密码加密</td><td><code>AuthConfiguration.passwordEncoder</code></td><td>BCrypt cost=12，自带盐 + 慢哈希；登录用 <code>matches</code> 比对，库中不存明文。</td></tr>
+    <tr><td>5</td><td>验证码机制</td><td><code>VerificationService</code> + <code>RedisVerificationCodeStore</code></td><td>短信/邮箱验证码，60s 间隔、每日 10 次限额、5 次尝试锁定 30 分钟。</td></tr>
+    <tr><td>6</td><td>登录审计</td><td><code>LoginLogService</code> + <code>LoginLogMapper</code></td><td>登录/注册成功与失败写入 <code>login_logs</code> 表。</td></tr>
+    <tr><td>7</td><td>请求来源追踪</td><td><code>AuthController.extractClientIp</code> + <code>ClientInfo</code></td><td>记录客户端 IP（含代理头解析）与 User-Agent，供异常检测。</td></tr>
+  </table>
+
+  <div class="callout warn">
+    <b>可改进项（代码 TODO）：</b>CORS 当前 <code>setAllowedOrigins(List.of("*"))</code>，生产环境应替换为产品域名白名单；
+    另外 <code>revokeAll</code> 使用的 <code>keys()</code> 在大数据量下可替换为 SCAN 或按用户维护集合，避免阻塞 Redis。
+  </div>
+</section>
+
+<!-- ============ 7. API 一览 ============ -->
+<section id="api">
+  <h2 class="sec-title">七、API 接口一览 <span class="tag">/api/v1/auth</span></h2>
+  <p class="sec-desc">与 <span class="mono">AuthController</span> 中的 7 个接口一一对应，鉴权列中的「公开」表示无需携带 Token。</p>
+  <table>
+    <tr><th>方法</th><th>路径</th><th>鉴权</th><th>请求体</th><th>响应</th><th>核心流程</th></tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/send-code</code></td><td>公开</td>
+      <td><code>scene + identifierType + identifier</code></td>
+      <td><code>SendCodeResponse</code></td><td>格式校验 → 存在性检查 → 限流限额 → 生成存储 → 发送</td>
+    </tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/register</code></td><td>公开</td>
+      <td><code>identifierType + identifier + code + password? + agreeTerms</code></td>
+      <td><code>AuthResponse</code></td><td>协议 → 校验 → 验证码 → 建号 → 签发 → 白名单 → 审计</td>
+    </tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/login</code></td><td>公开</td>
+      <td><code>identifierType + identifier + (password | code)</code></td>
+      <td><code>AuthResponse</code></td><td>校验 → 查用户 → 密码/验证码 → 签发 → 白名单 → 审计</td>
+    </tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/token/refresh</code></td><td>公开</td>
+      <td><code>refreshToken</code></td>
+      <td><code>TokenResponse</code></td><td>验签 → 类型 → 白名单 → 查用户 → 轮换 → 返回新对</td>
+    </tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/logout</code></td><td>公开</td>
+      <td><code>refreshToken</code></td>
+      <td><code>204 No Content</code></td><td>安全解码 → 类型检查 → 撤销白名单记录</td>
+    </tr>
+    <tr>
+      <td><span class="pill cyan">POST</span></td><td><code>/api/v1/auth/password/reset</code></td><td>公开</td>
+      <td><code>identifierType + identifier + code + newPassword</code></td>
+      <td><code>204 No Content</code></td><td>校验 → 验证码 → 加密更新 → revokeAll 强制下线</td>
+    </tr>
+    <tr>
+      <td><span class="pill emerald">GET</span></td><td><code>/api/v1/auth/me</code></td><td>需登录（Bearer）</td>
+      <td>—</td>
+      <td><code>AuthUserResponse</code></td><td>Security 验 JWT → @AuthenticationPrincipal → 提取 uid → 查用户</td>
+    </tr>
+  </table>
+
+  <div class="callout info">
+    <b>携带方式：</b>登录 / 注册 / 刷新后，前端保存 accessToken 与 refreshToken。
+    访问受保护接口时在请求头加 <code>Authorization: Bearer &lt;accessToken&gt;</code>；
+    accessToken 过期（HTTP 401）后，用 refreshToken 静默调用 <code>/token/refresh</code> 换取新令牌对。
+  </div>
+</section>
+
+<!-- ============ 8. 配置参考 ============ -->
+<section id="config">
+  <h2 class="sec-title">八、配置参考 <span class="tag">application.yml · auth.*</span></h2>
+  <p class="sec-desc">配置项与 <span class="mono">AuthProperties.java</span> 绑定（@ConfigurationProperties prefix="auth"），未配置时使用 Java 中的默认值。</p>
+  <table>
+    <tr><th>配置项</th><th>默认值</th><th>说明</th></tr>
+    <tr><td><code>auth.jwt.issuer</code></td><td>zhiguang</td><td>JWT 签发者声明（iss）</td></tr>
+    <tr><td><code>auth.jwt.key-id</code></td><td>zhiguang-key</td><td>JWK 密钥标识（kid）</td></tr>
+    <tr><td><code>auth.jwt.private-key</code></td><td>classpath:keys/private.pem</td><td>RSA 私钥 PEM（PKCS#8）</td></tr>
+    <tr><td><code>auth.jwt.public-key</code></td><td>classpath:keys/public.pem</td><td>RSA 公钥 PEM（X.509）</td></tr>
+    <tr><td><code>auth.jwt.access-token-ttl</code></td><td>PT15M（15 分钟）</td><td>Access Token 有效期</td></tr>
+    <tr><td><code>auth.jwt.refresh-token-ttl</code></td><td>P7D（7 天）</td><td>Refresh Token 有效期</td></tr>
+    <tr><td><code>auth.verification.code-length</code></td><td>6</td><td>验证码位数</td></tr>
+    <tr><td><code>auth.verification.ttl</code></td><td>PT5M</td><td>验证码有效期</td></tr>
+    <tr><td><code>auth.verification.max-attempts</code></td><td>5</td><td>最大校验尝试次数（超限锁定 30 分钟）</td></tr>
+    <tr><td><code>auth.verification.send-interval</code></td><td>PT60S</td><td>同标识发送最小间隔</td></tr>
+    <tr><td><code>auth.verification.daily-limit</code></td><td>10</td><td>同标识每日发送上限</td></tr>
+    <tr><td><code>auth.password.bcrypt-strength</code></td><td>12</td><td>BCrypt cost 强度</td></tr>
+    <tr><td><code>auth.password.min-length</code></td><td>8</td><td>密码最小长度（且需含字母和数字）</td></tr>
+  </table>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>本文档由《1_认证系统.pdf》（24 页）与 zhiguang_be 项目源码自动对照生成，代码路径：
+    <span class="fileline">src/main/java/com/tongji/auth/</span>、
+    <span class="fileline">src/main/java/com/tongji/user/</span>、
+    <span class="fileline">src/main/resources/application.yml</span>。</p>
+    <p style="margin-top:8px">生成日期：2026-08-12 · 知光平台 ZhiGuang · 认证系统深度解析</p>
+  </div>
+</footer>
+
+</div>
+</body>
+</html>
+
+<section id="code-config">
+  <h3 class="step-title"><span class="sn">6</span>AuthConfiguration —— 密码编码器与 JWT 编解码 Bean <span class="where">auth/config/AuthConfiguration.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">AuthConfiguration.java（Bean 定义）</div>
+<pre class="code"><span class="k">@Configuration</span>
+<span class="k">@EnableConfigurationProperties</span>(AuthProperties.class)
+<span class="k">@RequiredArgsConstructor</span>
+<span class="k">public class</span> AuthConfiguration {
+
+    <span class="k">private final</span> AuthProperties properties;
+
+    <span class="k">@Bean</span>
+    <span class="k">public</span> PasswordEncoder passwordEncoder() {
+        <span class="c">// BCrypt cost=12，配置在 auth.password.bcrypt-strength</span>
+        <span class="k">return new</span> BCryptPasswordEncoder(
+                properties.getPassword().getBcryptStrength());
+    }
+
+    <span class="k">@Bean</span>
+    <span class="k">public</span> JwtEncoder jwtEncoder() {
+        AuthProperties.Jwt jwtProps = properties.getJwt();
+        <span class="c">// 读 PEM → RSA 密钥对 → JWK（含 kid）</span>
+        RSAPrivateKey privateKey =
+                PemUtils.readPrivateKey(jwtProps.getPrivateKey());
+        RSAPublicKey publicKey =
+                PemUtils.readPublicKey(jwtProps.getPublicKey());
+        RSAKey jwk = <span class="k">new</span> RSAKey.Builder(publicKey)
+                .privateKey(privateKey)
+                .keyID(jwtProps.getKeyId())
+                .build();
+        JWKSource&lt;SecurityContext&gt; jwkSource =
+                <span class="k">new</span> ImmutableJWKSet&lt;&gt;(<span class="k">new</span> JWKSet(jwk));
+        <span class="k">return new</span> NimbusJwtEncoder(jwkSource);
+    }
+
+    <span class="k">@Bean</span>
+    <span class="k">public</span> JwtDecoder jwtDecoder() {
+        <span class="c">// 只用公钥即可验签，私钥仅存在于服务端</span>
+        RSAPublicKey publicKey =
+                PemUtils.readPublicKey(properties.getJwt().getPublicKey());
+        <span class="k">return</span> NimbusJwtDecoder.withPublicKey(publicKey).build();
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>BCryptPasswordEncoder(cost=12)</b>：BCrypt 自带盐 + 慢哈希，cost=12 表示 2^12 轮，兼顾安全与性能；验证码、登录均复用此 Bean。</li>
+        <li><b>PemUtils</b>：把 classpath 下的 <code>private.pem / public.pem</code> 解析成 RSA 对象（PKCS#8 私钥、X.509 公钥）。</li>
+        <li><b>RSAKey.Builder</b>：构建 JWK 时同时挂私钥并指定 <code>kid=zhiguang-key</code>，支持未来密钥轮换（下游凭 kid 选择密钥）。</li>
+        <li><b>NimbusJwtEncoder / NimbusJwtDecoder</b>：Spring Security 默认基于 Nimbus JOSE 库的 RS256 编解码实现；Decoder 只依赖公钥，天然支持分布式多实例部署。</li>
+      </ul>
+      <p class="why">非对称的意义：私钥只保存在认证服务端用于签名，任何业务实例用公钥即可验签——这是 Access Token「无状态 + 集群友好」的基础。</p>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">7</span>RedisRefreshTokenStore —— 白名单的存储、校验与撤销 <span class="where">auth/token/RedisRefreshTokenStore.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">RedisRefreshTokenStore.java（核心方法）</div>
+<pre class="code"><span class="k">@Component</span>
+<span class="k">public class</span> RedisRefreshTokenStore
+        <span class="k">implements</span> RefreshTokenStore {
+
+    <span class="k">private final</span> StringRedisTemplate redisTemplate;
+
+    <span class="k">@Override</span>
+    <span class="k">public void</span> storeToken(long userId,
+            String tokenId, Duration ttl) {
+        <span class="c">// 键：auth:rt:{userId}:{jti}，值固定 "1"</span>
+        redisTemplate.opsForValue().set(
+                key(userId, tokenId), <span class="s">"1"</span>, ttl);
+    }
+
+    <span class="k">@Override</span>
+    <span class="k">public boolean</span> isTokenValid(long userId,
+            String tokenId) {
+        <span class="k">return</span> Objects.equals(<span class="s">"1"</span>,
+                redisTemplate.opsForValue()
+                        .get(key(userId, tokenId)));
+    }
+
+    <span class="k">@Override</span>
+    <span class="k">public void</span> revokeToken(long userId,
+            String tokenId) {
+        redisTemplate.delete(key(userId, tokenId));
+    }
+
+    <span class="k">@Override</span>
+    <span class="k">public void</span> revokeAll(long userId) {
+        <span class="c">// 模式删除：该用户所有会话全部下线</span>
+        String pattern = <span class="s">"auth:rt:%d:*"</span>.formatted(userId);
+        <span class="k">var</span> keys = redisTemplate.keys(pattern);
+        <span class="k">if</span> (!keys.isEmpty()) {
+            redisTemplate.delete(keys);
+        }
+    }
+
+    <span class="k">private static</span> String key(long userId,
+            String tokenId) {
+        <span class="k">return</span> <span class="s">"auth:rt:%d:%s"</span>.formatted(userId, tokenId);
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>键设计</b>：<code>auth:rt:{userId}:{jti}</code> —— 按用户聚合、按令牌区分，天然支持「单令牌撤销」与「整用户撤销」两种粒度。</li>
+        <li><b>set(key, "1", ttl)</b>：写入即带 TTL，令牌过期后记录自动消失，无需定时清理。</li>
+        <li><b>isTokenValid</b>：O(1) 读判断白名单状态；值不存在 = 已过期 / 已撤销 / 从未签发。</li>
+        <li><b>revokeAll</b>：用 <code>keys("auth:rt:{uid}:*")</code> 扫描后批量删除，用于改密 / 封号强制下线（生产环境量大时可换 SCAN 或按用户维护 set）。</li>
+      </ul>
+      <p class="why">接口抽象的价值：业务层只依赖 <code>RefreshTokenStore</code> 接口，未来换数据库 / 内存实现不影响 AuthService。</p>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">8</span>VerificationService + RedisVerificationCodeStore <span class="where">验证码限流与校验</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">VerificationService.sendCode + RedisVerificationCodeStore.verify</div>
+<pre class="code"><span class="c">// 发送：限流 + 限额 + 生成 + 存储</span>
+<span class="k">public</span> SendCodeResult sendCode(
+        VerificationScene scene, String identifier) {
+    AuthProperties.Verification cfg =
+            properties.getVerification();
+    enforceSendInterval(scene, identifier,
+            cfg.getSendInterval());   <span class="c">// 60s 一次</span>
+    enforceDailyLimit(scene, identifier,
+            cfg.getDailyLimit());     <span class="c">// 每日 10 次</span>
+    String code = generateNumericCode(cfg.getCodeLength());
+    codeStore.saveCode(scene.name(), identifier, code,
+            cfg.getTtl(), cfg.getMaxAttempts());
+    codeSender.sendCode(scene, identifier, code,
+            (int) cfg.getTtl().toMinutes());
+    <span class="k">return new</span> SendCodeResult(identifier, scene,
+            (int) cfg.getTtl().toSeconds());
+}
+
+<span class="c">// 校验：Redis Hash + 尝试计数 + 锁定</span>
+<span class="k">public</span> VerificationCheckResult verify(
+        String scene, String identifier, String code) {
+    Map&lt;String, String&gt; data = redisTemplate
+            .opsForHash().entries(buildKey(scene, identifier));
+    <span class="k">if</span> (data.isEmpty()) {
+        <span class="k">return new</span> VerificationCheckResult(
+                VerificationCodeStatus.NOT_FOUND, 0, 0);
+    }
+    <span class="k">int</span> maxAttempts = parseInt(
+            data.get(FIELD_MAX_ATTEMPTS), 5);
+    <span class="k">int</span> attempts = parseInt(
+            data.get(FIELD_ATTEMPTS), 0);
+    <span class="k">if</span> (attempts &gt;= maxAttempts) {
+        <span class="k">return new</span> VerificationCheckResult(
+                VerificationCodeStatus.TOO_MANY_ATTEMPTS,
+                attempts, maxAttempts);
+    }
+    <span class="k">if</span> (data.get(FIELD_CODE).equals(code)) {
+        redisTemplate.delete(buildKey(scene, identifier));
+        <span class="k">return new</span> VerificationCheckResult(
+                VerificationCodeStatus.SUCCESS,
+                attempts, maxAttempts);
+    }
+    <span class="c">// 错误：尝试次数 +1；达到上限则锁定 30 分钟</span>
+    <span class="k">int</span> updated = attempts + 1;
+    redisTemplate.opsForHash().put(
+            buildKey(scene, identifier),
+            FIELD_ATTEMPTS, String.valueOf(updated));
+    <span class="k">if</span> (updated &gt;= maxAttempts) {
+        redisTemplate.expire(buildKey(scene, identifier),
+                Duration.ofMinutes(30));
+        <span class="k">return new</span> VerificationCheckResult(
+                VerificationCodeStatus.TOO_MANY_ATTEMPTS,
+                updated, maxAttempts);
+    }
+    <span class="k">return new</span> VerificationCheckResult(
+            VerificationCodeStatus.MISMATCH,
+            updated, maxAttempts);
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>发送间隔</b>：<code>setIfAbsent(key, "1", interval)</code> —— Redis 的原子 SETNX + TTL 组合，天然实现「60 秒内只能发一次」。</li>
+        <li><b>日限额</b>：<code>INCR</code> 计数键 <code>auth:code:count:scene:id:yyyyMMdd</code>，首次自增时设置 1 天 TTL，超限抛 <code>VERIFICATION_DAILY_LIMIT</code>。</li>
+        <li><b>SecureRandom</b>：密码学安全随机数生成 6 位数字码，避免可预测。</li>
+        <li><b>Hash 校验</b>：code / maxAttempts / attempts 三个字段一次读出；成功即 <code>delete</code> 防重用；失败计数 +1。</li>
+        <li><b>锁定策略</b>：错误次数达到上限后把 TTL 延长到 30 分钟，相当于验证码锁定 30 分钟，抵御暴力枚举。</li>
+        <li><b>状态机</b>：NOT_FOUND / SUCCESS / MISMATCH / TOO_MANY_ATTEMPTS 由枚举表达，AuthService 按状态翻译成对应业务异常。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">9</span>LoginLogService —— 登录审计 <span class="where">auth/audit/LoginLogService.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">LoginLogService.record + LoginLogMapper.xml</div>
+<pre class="code"><span class="k">@Service</span>
+<span class="k">@RequiredArgsConstructor</span>
+<span class="k">public class</span> LoginLogService {
+
+    <span class="k">private final</span> LoginLogMapper loginLogMapper;
+
+    <span class="k">@Transactional</span>
+    <span class="k">public void</span> record(Long userId, String identifier,
+            String channel, String ip, String userAgent,
+            String status) {
+        LoginLog log = LoginLog.builder()
+                .userId(userId)
+                .identifier(identifier)
+                .channel(channel)      <span class="c">// PASSWORD/CODE/REGISTER</span>
+                .ip(ip)
+                .userAgent(userAgent)
+                .status(status)        <span class="c">// SUCCESS/FAILED</span>
+                .createdAt(Instant.now())
+                .build();
+        loginLogMapper.insert(log);
+    }
+}</pre>
+<pre class="code" style="border-top:1px solid var(--line);border-radius:0"><span class="c">&lt;!-- LoginLogMapper.xml --&gt;</span>
+<span class="k">&lt;insert</span> <span class="k">id=</span><span class="s">"insert"</span>
+        <span class="k">parameterType=</span><span class="s">"com.tongji.auth.audit.LoginLog"</span>
+        useGeneratedKeys=<span class="s">"true"</span> keyProperty=<span class="s">"id"</span><span class="k">&gt;</span>
+    <span class="k">INSERT INTO</span> login_logs (
+        user_id, identifier, channel, ip,
+        user_agent, status, created_at
+    ) <span class="k">VALUES</span> (
+        <span class="s">#{userId}</span>, <span class="s">#{identifier}</span>,
+        <span class="s">#{channel}</span>, <span class="s">#{ip}</span>,
+        <span class="s">#{userAgent}</span>, <span class="s">#{status}</span>,
+        <span class="s">#{createdAt}</span>
+    )
+<span class="k">&lt;/insert&gt;</span></pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>审计信息</b>：谁（userId）、用什么账号（identifier）、什么渠道（PASSWORD / CODE / REGISTER）、从哪来（IP + UA）、结果如何（SUCCESS / FAILED）——完整可追溯。</li>
+        <li><b>@Transactional</b>：插入失败时事务回滚，保证审计数据一致。</li>
+        <li><b>Mapper XML</b>：MyBatis 把实体字段映射到 <code>login_logs</code> 表，开启自增主键回填。</li>
+        <li><b>调用时机</b>：注册成功、登录成功、登录失败（密码错）都会调用——失败审计尤其重要，可用于撞库 / 爆破检测。</li>
+      </ul>
+      <p class="why">安全审计的价值：登录失败与成功都被记录，配合 IP / UA，安全团队可以回溯异常登录行为。</p>
+    </div>
+  </div>
+</section>
+
+<section id="code-authservice">
+  <h3 class="step-title"><span class="sn">3</span>AuthService.login —— 双通道登录编排 <span class="where">auth/service/AuthService.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">AuthService.java（login 完整方法）</div>
+<pre class="code"><span class="k">public</span> AuthResponse login(LoginRequest request,
+                            ClientInfo clientInfo) {
+    <span class="c">// 1. 校验手机号/邮箱格式</span>
+    validateIdentifier(request.identifierType(),
+            request.identifier());
+    <span class="c">// 2. 标准化（手机号去空格、邮箱小写）</span>
+    String identifier = normalizeIdentifier(
+            request.identifierType(), request.identifier());
+    <span class="c">// 3. 按账号查用户</span>
+    Optional&lt;User&gt; userByIdentifier =
+            findUserByIdentifier(request.identifierType(), identifier);
+    <span class="k">if</span> (userByIdentifier.isEmpty()) {
+        <span class="k">throw new</span> BusinessException(
+                ErrorCode.IDENTIFIER_NOT_FOUND);
+    }
+    User user = userByIdentifier.get();
+    String channel;
+
+    <span class="c">// 4a. 密码登录分支</span>
+    <span class="k">if</span> (StringUtils.hasText(request.password())) {
+        channel = <span class="s">"PASSWORD"</span>;
+        <span class="k">if</span> (!passwordEncoder.matches(
+                request.password().trim(),
+                user.getPasswordHash())) {
+            <span class="c">// 先记录失败审计，再抛异常</span>
+            loginLogService.record(user.getId(), identifier,
+                    channel, clientInfo.ip(),
+                    clientInfo.userAgent(), <span class="s">"FAILED"</span>);
+            <span class="k">throw new</span> BusinessException(
+                    ErrorCode.INVALID_CREDENTIALS);
+        }
+    }
+    <span class="c">// 4b. 验证码登录分支</span>
+    <span class="k">else if</span> (StringUtils.hasText(request.code())) {
+        channel = <span class="s">"CODE"</span>;
+        ensureVerificationSuccess(
+                verificationService.verify(
+                        VerificationScene.LOGIN,
+                        identifier, request.code()));
+    }
+    <span class="c">// 4c. 两种凭证都没有</span>
+    <span class="k">else</span> {
+        <span class="k">throw new</span> BusinessException(
+                ErrorCode.BAD_REQUEST, <span class="s">"请提供验证码或密码"</span>);
+    }
+
+    <span class="c">// 5. 登录成功：签发令牌对</span>
+    TokenPair tokenPair = jwtService.issueTokenPair(user);
+    <span class="c">// 6. 写入 Redis 刷新白名单</span>
+    storeRefreshToken(user.getId(), tokenPair);
+    <span class="c">// 7. 返回用户信息 + 令牌对</span>
+    <span class="k">return new</span> AuthResponse(
+            mapUser(user), mapToken(tokenPair));
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>validateIdentifier / normalizeIdentifier</b>：所有入口统一先「校验 + 清洗」，避免脏数据进入查询与存储。</li>
+        <li><b>Optional&lt;User&gt;</b>：查询结果用 Optional 表达「可能不存在」，配合 isEmpty() 显式抛出业务异常。</li>
+        <li><b>双通道分支</b>：优先判 password，其次 code，二者皆无则 BAD_REQUEST——由请求体语义决定登录方式。</li>
+        <li><b>passwordEncoder.matches</b>：明文密码与 BCrypt 哈希比对，数据库永远不存明文；比对失败时<b>先写 FAILED 审计日志再抛异常</b>，保证攻击尝试留痕。</li>
+        <li><b>issueTokenPair</b>：RS256 签发双令牌（见 5.4）；<b>storeRefreshToken</b> 把 jti 写入 Redis 白名单，TTL 与 Refresh 过期时间一致。</li>
+        <li><b>返回 AuthResponse</b>：user + token 一次返回，前端无需二次请求。</li>
+      </ul>
+      <p class="why">设计亮点：验证码登录与密码登录共用同一套「查用户 → 签发 → 白名单 → 审计」骨架，仅凭证校验策略不同。</p>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">4</span>AuthService.refresh / logout / resetPassword <span class="where">令牌轮换与撤销</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">AuthService.java（refresh + logout + resetPassword）</div>
+<pre class="code"><span class="c">// 刷新令牌：轮换</span>
+<span class="k">public</span> TokenResponse refresh(TokenRefreshRequest request) {
+    Jwt jwt = decodeRefreshToken(request.refreshToken());
+    <span class="c">// 必须是 refresh 类型，防止 Access 冒用</span>
+    <span class="k">if</span> (!Objects.equals(<span class="s">"refresh"</span>,
+            jwtService.extractTokenType(jwt))) {
+        <span class="k">throw new</span> BusinessException(
+                ErrorCode.REFRESH_TOKEN_INVALID);
+    }
+    <span class="k">long</span> userId = jwtService.extractUserId(jwt);
+    String tokenId = jwtService.extractTokenId(jwt);
+    <span class="c">// Redis 白名单校验（已撤销/已轮换则拒绝）</span>
+    <span class="k">if</span> (!refreshTokenStore.isTokenValid(userId, tokenId)) {
+        <span class="k">throw new</span> BusinessException(
+                ErrorCode.REFRESH_TOKEN_INVALID);
+    }
+    User user = findUserById(userId).orElseThrow(
+            () -&gt; <span class="k">new</span> BusinessException(
+                    ErrorCode.IDENTIFIER_NOT_FOUND));
+    <span class="c">// 签发新对 → 撤销旧 jti → 存新 jti</span>
+    TokenPair tokenPair = jwtService.issueTokenPair(user);
+    refreshTokenStore.revokeToken(userId, tokenId);
+    storeRefreshToken(userId, tokenPair);
+    <span class="k">return</span> mapToken(tokenPair);
+}
+
+<span class="c">// 登出：幂等撤销</span>
+<span class="k">public void</span> logout(String refreshToken) {
+    <span class="c">// 解析失败返回空 Optional，不抛异常</span>
+    decodeRefreshTokenSafely(refreshToken).ifPresent(jwt -&gt; {
+        <span class="k">if</span> (Objects.equals(<span class="s">"refresh"</span>,
+                jwtService.extractTokenType(jwt))) {
+            refreshTokenStore.revokeToken(
+                    jwtService.extractUserId(jwt),
+                    jwtService.extractTokenId(jwt));
+        }
+    });
+}
+
+<span class="c">// 重置密码：更新哈希 + 全端下线</span>
+<span class="k">public void</span> resetPassword(PasswordResetRequest request) {
+    validateIdentifier(request.identifierType(),
+            request.identifier());
+    validatePassword(request.newPassword());
+    String identifier = normalizeIdentifier(
+            request.identifierType(), request.identifier());
+    User user = findUserByIdentifier(
+            request.identifierType(), identifier)
+            .orElseThrow(() -&gt; <span class="k">new</span> BusinessException(
+                    ErrorCode.IDENTIFIER_NOT_FOUND));
+    ensureVerificationSuccess(verificationService.verify(
+            VerificationScene.RESET_PASSWORD,
+            identifier, request.code()));
+    user.setPasswordHash(passwordEncoder.encode(
+            request.newPassword().trim()));
+    userService.updatePassword(user);
+    <span class="c">// 撤销该用户全部 refresh token，强制重新登录</span>
+    refreshTokenStore.revokeAll(user.getId());
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>refresh</b>：五重防线——验签解码、类型校验、白名单校验、用户存在性、签发后轮换。旧 Refresh Token 一旦被使用即被撤销，重放攻击失效。</li>
+        <li><b>decodeRefreshToken vs decodeRefreshTokenSafely</b>：刷新接口「解析失败 = 非法请求」应抛异常；登出接口则希望<b>幂等</b>——令牌无效或已注销时直接返回，不产生错误响应。</li>
+        <li><b>resetPassword</b>：先校验格式与密码策略 → 验证码确认身份 → BCrypt 新哈希 → <code>revokeAll</code> 按模式删除 <code>auth:rt:{userId}:*</code>，让所有旧会话失效，防止旧密码哈希的令牌继续续期。</li>
+      </ul>
+      <p class="why">安全语义：Access Token 靠「短过期」自然失效，Refresh Token 靠「白名单 + 轮换」即时失效——两条失效路径各司其职。</p>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">5</span>JwtService —— RS256 双令牌签发 <span class="where">auth/token/JwtService.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">JwtService.java（issueTokenPair + encodeToken）</div>
+<pre class="code"><span class="k">public</span> TokenPair issueTokenPair(User user) {
+    <span class="c">// 每次签发生成唯一的 refreshTokenId（jti）</span>
+    String refreshTokenId = UUID.randomUUID().toString();
+    Instant issuedAt = Instant.now(clock);
+    Instant accessExpiresAt = issuedAt.plus(
+            properties.getJwt().getAccessTokenTtl());
+    Instant refreshExpiresAt = issuedAt.plus(
+            properties.getJwt().getRefreshTokenTtl());
+    <span class="c">// access 的 jti 独立生成，refresh 复用 refreshTokenId</span>
+    String accessToken = encodeToken(user, issuedAt,
+            accessExpiresAt, <span class="s">"access"</span>,
+            UUID.randomUUID().toString());
+    String refreshToken = encodeRefreshToken(user, issuedAt,
+            refreshExpiresAt, refreshTokenId);
+    <span class="k">return new</span> TokenPair(accessToken, accessExpiresAt,
+            refreshToken, refreshExpiresAt, refreshTokenId);
+}
+
+<span class="k">private</span> String encodeToken(User user,
+        Instant issuedAt, Instant expiresAt,
+        String tokenType, String tokenId) {
+    JwtClaimsSet claims = JwtClaimsSet.builder()
+            .issuer(properties.getJwt().getIssuer())
+            .issuedAt(issuedAt)
+            .expiresAt(expiresAt)
+            .subject(String.valueOf(user.getId()))
+            .id(tokenId)                        <span class="c">// jti</span>
+            .claim(CLAIM_TOKEN_TYPE, tokenType) <span class="c">// access/refresh</span>
+            .claim(CLAIM_USER_ID, user.getId()) <span class="c">// uid</span>
+            .claim(<span class="s">"nickname"</span>, user.getNickname())
+            .build();
+    <span class="k">return</span> jwtEncoder.encode(
+            JwtEncoderParameters.from(claims)).getTokenValue();
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>JwtClaimsSet.builder()</b>：Spring Security OAuth2 提供的声明构建器，最终由 <code>JwtEncoder</code>（Nimbus，RS256）签名编码。</li>
+        <li><b>iss / iat / exp / sub / jti</b>：标准声明——签发者（zhiguang）、签发时间、过期时间、主题（用户 ID 字符串）、令牌唯一 ID。</li>
+        <li><b>token_type / uid / nickname</b>：自定义声明——区分 access 与 refresh；uid 供业务查询；nickname 供无状态展示。</li>
+        <li><b>refreshTokenId</b>：作为 Refresh Token 的 jti，同时是 Redis 白名单键的一部分，让「令牌 ↔ 白名单」一一对应。</li>
+        <li><b>extractUserId</b>：兼容 Number 与 String 两种 JSON 反序列化形态，避免类型强转异常。</li>
+      </ul>
+      <p class="why">设计要点：Access 与 Refresh 使用同一套 RS256 密钥与签发流程，仅靠 token_type 声明区分职责，结构清晰、易扩展。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5. 代码讲解 ============ -->
+<section id="code">
+  <h2 class="sec-title">五、核心代码逐行讲解 <span class="tag">对照真实源码</span></h2>
+  <p class="sec-desc">
+    以下代码均取自 <span class="mono">src/main/java/com/tongji/auth/</span>，左侧为真实代码片段（注释已标注颜色），
+    右侧为逐行讲解。建议按 5.1 → 5.8 顺序阅读，正好覆盖「安全配置 → 接口层 → 业务层 → 令牌层 → 存储层」。
+  </p>
+
+  <h3 class="step-title"><span class="sn">1</span>SecurityConfig —— 安全过滤链与放行规则 <span class="where">auth/config/SecurityConfig.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">SecurityConfig.java（节选：securityFilterChain + CORS）</div>
+<pre class="code"><span class="k">@Configuration</span>
+<span class="k">@EnableWebSecurity</span>
+<span class="k">@EnableMethodSecurity</span>
+<span class="k">public class</span> SecurityConfig {
+
+    <span class="k">@Bean</span>
+    <span class="k">public</span> SecurityFilterChain securityFilterChain(HttpSecurity http)
+            <span class="k">throws</span> Exception {
+        http
+                <span class="c">// 1. API 无会话，关闭 CSRF</span>
+                .csrf(AbstractHttpConfigurer::disable)
+                <span class="c">// 2. 启用 CORS（下方 bean 提供规则）</span>
+                .cors(Customizer.withDefaults())
+                <span class="c">// 3. 无状态会话：不创建 HttpSession</span>
+                .sessionManagement(session -&gt;
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -&gt; auth
+                        <span class="c">// 4. 健康检查与首页 Feed 公开</span>
+                        .requestMatchers(<span class="s">"/actuator/health"</span>,
+                                <span class="s">"/actuator/info"</span>).permitAll()
+                        .requestMatchers(<span class="s">"/api/v1/knowposts/feed"</span>).permitAll()
+                        <span class="c">// 5. 认证相关接口全部公开</span>
+                        .requestMatchers(
+                                <span class="s">"/api/v1/auth/send-code"</span>,
+                                <span class="s">"/api/v1/auth/register"</span>,
+                                <span class="s">"/api/v1/auth/login"</span>,
+                                <span class="s">"/api/v1/auth/token/refresh"</span>,
+                                <span class="s">"/api/v1/auth/logout"</span>,
+                                <span class="s">"/api/v1/auth/password/reset"</span>
+                        ).permitAll()
+                        <span class="c">// 6. 其余接口必须登录</span>
+                        .anyRequest().authenticated()
+                )
+                <span class="c">// 7. 开启资源服务器：JWT 校验</span>
+                .oauth2ResourceServer(oauth -&gt; oauth.jwt(Customizer.withDefaults()));
+        <span class="k">return</span> http.build();
+    }
+
+    <span class="k">@Bean</span>
+    <span class="k">public</span> CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = <span class="k">new</span> CorsConfiguration();
+        configuration.setAllowedOrigins(List.of(<span class="s">"*"</span>)); <span class="c">// TODO 生产替换白名单</span>
+        configuration.setAllowedMethods(
+                List.of(<span class="s">"GET"</span>, <span class="s">"POST"</span>, <span class="s">"PUT"</span>,
+                        <span class="s">"DELETE"</span>, <span class="s">"OPTIONS"</span>));
+        configuration.setAllowedHeaders(
+                List.of(<span class="s">"Authorization"</span>, <span class="s">"Content-Type"</span>,
+                        <span class="s">"X-Requested-With"</span>));
+        configuration.setAllowCredentials(<span class="k">false</span>);
+        UrlBasedCorsConfigurationSource source =
+                <span class="k">new</span> UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration(<span class="s">"/**"</span>, configuration);
+        <span class="k">return</span> source;
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>@EnableWebSecurity</b>：启用 Spring Security 的 Web 安全能力；<b>@EnableMethodSecurity</b> 额外开启方法级授权注解（@PreAuthorize 等）。</li>
+        <li><b>.csrf(disable)</b>：本项目是纯 JSON API + 无状态 JWT，不存在浏览器 Cookie 自动携带的问题，关闭 CSRF 防护。</li>
+        <li><b>STATELESS</b>：不创建/不使用 HttpSession，每个请求独立认证——这是 JWT 无状态扩展性的前提。</li>
+        <li><b>authorizeHttpRequests</b>：声明式授权。认证接口与首页 Feed 等公开，其余 <code>anyRequest().authenticated()</code> 必须登录。</li>
+        <li><b>oauth2ResourceServer(...).jwt(...)</b>：启用 Bearer Token 解析，默认用项目中的 <code>JwtDecoder</code> Bean 验签。</li>
+        <li><b>CORS bean</b>：当前允许所有来源（开发期），注释明确 TODO 生产替换为产品白名单；不携带凭证。</li>
+      </ul>
+      <p class="why">设计意图：把「哪些接口公开、哪些必须登录」集中在过滤链声明，业务代码无需重复判断权限。</p>
+    </div>
+  </div>
+
+  <h3 class="step-title"><span class="sn">2</span>AuthController —— 接口入口与客户端信息解析 <span class="where">auth/api/AuthController.java</span></h3>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">AuthController.java（节选：类声明 + login + me + IP 解析）</div>
+<pre class="code"><span class="k">@RestController</span>
+<span class="k">@RequestMapping</span>(<span class="s">"/api/v1/auth"</span>)
+<span class="k">@RequiredArgsConstructor</span>  <span class="c">// 为 final 字段生成构造器，完成依赖注入</span>
+<span class="k">@Validated</span>
+<span class="k">public class</span> AuthController {
+
+    <span class="k">private final</span> AuthService authService;
+    <span class="k">private final</span> JwtService jwtService;
+
+    <span class="k">@PostMapping</span>(<span class="s">"/login"</span>)
+    <span class="k">public</span> AuthResponse login(
+            <span class="k">@Valid @RequestBody</span> LoginRequest request,
+            HttpServletRequest httpRequest) {
+        <span class="k">return</span> authService.login(request,
+                resolveClient(httpRequest));
+    }
+
+    <span class="k">@GetMapping</span>(<span class="s">"/me"</span>)
+    <span class="k">public</span> AuthUserResponse me(
+            <span class="k">@AuthenticationPrincipal</span> Jwt jwt) {
+        <span class="c">// 身份完全由 JWT 决定，不依赖前端传参</span>
+        <span class="k">long</span> userId = jwtService.extractUserId(jwt);
+        <span class="k">return</span> authService.me(userId);
+    }
+
+    <span class="k">private</span> ClientInfo resolveClient(HttpServletRequest request) {
+        String ip = extractClientIp(request);
+        String ua = request.getHeader(<span class="s">"User-Agent"</span>);
+        <span class="k">return new</span> ClientInfo(ip, ua);
+    }
+
+    <span class="k">private</span> String extractClientIp(HttpServletRequest request) {
+        <span class="c">// 优先代理头 X-Forwarded-For（取第一个），其次 X-Real-IP</span>
+        String forwarded = request.getHeader(<span class="s">"X-Forwarded-For"</span>);
+        <span class="k">if</span> (forwarded != <span class="k">null</span> &amp;&amp; !forwarded.isBlank()) {
+            <span class="k">return</span> forwarded.split(<span class="s">","</span>)[0].trim();
+        }
+        String realIp = request.getHeader(<span class="s">"X-Real-IP"</span>);
+        <span class="k">if</span> (realIp != <span class="k">null</span> &amp;&amp; !realIp.isBlank()) {
+            <span class="k">return</span> realIp.trim();
+        }
+        <span class="k">return</span> request.getRemoteAddr(); <span class="c">// 兜底：直连 IP</span>
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行要点</h4>
+      <ul>
+        <li><b>@RestController</b> = @Controller + @ResponseBody：方法返回值自动序列化为 JSON 响应体。</li>
+        <li><b>@RequiredArgsConstructor</b>：Lombok 为 final 字段生成构造器，Spring 据此注入 AuthService / JwtService。</li>
+        <li><b>@Validated + @Valid</b>：触发 Bean Validation，DTO 上的 @NotNull / @NotBlank 校验失败会抛 MethodArgumentNotValidException，由全局异常处理器统一返回错误 JSON。</li>
+        <li><b>login(request, httpRequest)</b>：业务方法只需一个 DTO，客户端 IP / UA 由控制器从 Servlet 请求解析，通过 <code>ClientInfo</code> 传给服务层做审计——Controller 保持「只做 Web 适配」的职责。</li>
+        <li><b>me(@AuthenticationPrincipal Jwt jwt)</b>：Spring Security 校验 JWT 后，把解析出的 <code>Jwt</code> 注入参数；用户身份来自令牌而非前端，安全性更高。</li>
+        <li><b>extractClientIp</b>：依次读取 X-Forwarded-For（取首个 IP，防伪造链污染）、X-Real-IP、最后回退 getRemoteAddr，适配反向代理部署。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. 模块结构 ============ -->
+<section id="module">
+  <h2 class="sec-title">四、认证模块结构 <span class="tag">分层架构</span></h2>
+  <p class="sec-desc">
+    auth 模块采用经典的分层设计：<b>Controller（接口入口）→ DTO（参数/响应对象）→ Service（业务编排）
+    → Verification（验证码子系统）→ Token（JWT 与白名单）→ Audit（登录审计）</b>，
+    安全配置集中在 <span class="mono">config</span> 包。下方包树与文件表均已对照源码核对。
+  </p>
+
+  <div class="fig" style="max-width:760px">
+    <pre class="code" style="background:transparent;border:none;font-size:12.8px">auth/
+├── api/
+│   ├── AuthController.java              # 认证 API 入口（7 个接口）
+│   └── dto/                             # 10 个请求/响应对象（record）
+├── audit/
+│   ├── LoginLog.java                    # 登录审计实体
+│   ├── LoginLogMapper.java              # MyBatis Mapper（写 login_logs 表）
+│   └── LoginLogService.java             # 审计记录服务
+├── config/
+│   ├── AuthConfiguration.java           # PasswordEncoder / JwtEncoder / JwtDecoder Bean
+│   ├── AuthProperties.java              # auth.* 配置属性绑定
+│   ├── PemUtils.java                    # PEM → RSA 密钥解析
+│   └── SecurityConfig.java              # Spring Security 过滤链 + CORS
+├── model/
+│   ├── ClientInfo.java                  # 客户端信息（IP / UA）
+│   └── IdentifierType.java              # 账号类型枚举（PHONE / EMAIL）
+├── service/
+│   └── AuthService.java                 # 认证主业务编排
+├── token/
+│   ├── JwtService.java                  # JWT 签发/解码/提取声明
+│   ├── RedisRefreshTokenStore.java      # Redis 白名单实现
+│   ├── RefreshTokenStore.java           # 白名单存储接口
+│   └── TokenPair.java                   # 令牌对（record）
+├── util/
+│   └── IdentifierValidator.java         # 手机号/邮箱格式校验
+└── verification/
+    ├── CodeSender.java / LoggingCodeSender.java   # 发送抽象 + 开发实现
+    ├── RedisVerificationCodeStore.java            # Redis 验证码存储
+    ├── VerificationCodeStore.java                 # 存储接口
+    ├── VerificationService.java                   # 验证码业务（限流/限额/生成）
+    ├── VerificationScene.java                     # 场景枚举
+    ├── VerificationCodeStatus.java                # 状态枚举
+    ├── VerificationCheckResult.java               # 校验结果
+    └── SendCodeResult.java                        # 发送结果</pre>
+    <div class="cap">图 4-1：com.tongji.auth 包结构（34 个 Java 类）</div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">A</span>Controller / DTO 层</h3>
+  <table>
+    <tr><th>文件</th><th>作用</th><th>详细说明</th></tr>
+    <tr><td><code>AuthController.java</code></td><td>认证接口入口</td><td>暴露发送验证码、注册、登录、刷新、登出、重置密码、/me 等接口；负责接收请求、参数校验、提取 IP 与 UA，转交 AuthService。</td></tr>
+    <tr><td><code>SendCodeRequest.java</code></td><td>发送验证码请求 DTO</td><td>封装 <code>scene / identifierType / identifier</code>，带 @NotNull / @NotBlank 校验。</td></tr>
+    <tr><td><code>SendCodeResponse.java</code></td><td>发送验证码响应 DTO</td><td>返回规范化账号、验证码场景、过期秒数。</td></tr>
+    <tr><td><code>RegisterRequest.java</code></td><td>注册请求 DTO</td><td>账号类型、账号、验证码、可选密码、是否同意协议。</td></tr>
+    <tr><td><code>LoginRequest.java</code></td><td>登录请求 DTO</td><td>支持密码登录或验证码登录两种方式（password / code 二选一）。</td></tr>
+    <tr><td><code>TokenRefreshRequest.java</code></td><td>刷新令牌请求 DTO</td><td>传入旧 refresh token，换取新令牌对。</td></tr>
+    <tr><td><code>LogoutRequest.java</code></td><td>登出请求 DTO</td><td>传入 refresh token，用于撤销当前会话。</td></tr>
+    <tr><td><code>PasswordResetRequest.java</code></td><td>重置密码请求 DTO</td><td>账号类型、账号、验证码、新密码。</td></tr>
+    <tr><td><code>AuthResponse.java</code></td><td>登录/注册统一响应 DTO</td><td>把用户信息（AuthUserResponse）与令牌信息（TokenResponse）打包返回。</td></tr>
+    <tr><td><code>AuthUserResponse.java</code></td><td>用户信息响应 DTO</td><td>id、昵称、头像、手机号、知光号、生日、学校、简介、性别、标签等。</td></tr>
+    <tr><td><code>TokenResponse.java</code></td><td>令牌响应 DTO</td><td>access token、refresh token 及各自的过期时间（Instant）。</td></tr>
+  </table>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">B</span>Service / Verification 层</h3>
+  <table>
+    <tr><th>文件</th><th>作用</th><th>详细说明</th></tr>
+    <tr><td><code>AuthService.java</code></td><td>认证主业务服务</td><td>核心编排类：账号校验、验证码校验、注册建号、登录鉴权、签发 JWT、刷新令牌轮换、登出撤销、重置密码、查询当前用户。</td></tr>
+    <tr><td><code>VerificationService.java</code></td><td>验证码业务服务</td><td>发送与校验验证码：发送间隔限制、日限额、随机码生成、存储与失效处理。</td></tr>
+    <tr><td><code>LoginLogService.java</code></td><td>登录审计服务</td><td>把登录/注册行为写入 <code>login_logs</code> 表，记录渠道、IP、UA、状态。</td></tr>
+    <tr><td><code>CodeSender.java</code></td><td>发送接口</td><td>抽象真实发送动作，便于替换短信/邮件平台。</td></tr>
+    <tr><td><code>LoggingCodeSender.java</code></td><td>开发实现</td><td>不真实发送，只写日志，便于本地调试。</td></tr>
+    <tr><td><code>VerificationCodeStore.java</code></td><td>存储接口</td><td>抽象验证码的保存、校验、失效操作。</td></tr>
+    <tr><td><code>RedisVerificationCodeStore.java</code></td><td>Redis 实现</td><td>Hash 保存 code / maxAttempts / attempts，TTL 控制过期，支持尝试计数与锁定。</td></tr>
+    <tr><td><code>VerificationCheckResult.java</code></td><td>校验结果对象</td><td>封装状态、已尝试次数、最大次数，提供 <code>isSuccess()</code>。</td></tr>
+    <tr><td><code>VerificationCodeStatus.java</code></td><td>状态枚举</td><td>SUCCESS / NOT_FOUND / EXPIRED / MISMATCH / TOO_MANY_ATTEMPTS。</td></tr>
+    <tr><td><code>VerificationScene.java</code></td><td>场景枚举</td><td>REGISTER / LOGIN / RESET_PASSWORD。</td></tr>
+    <tr><td><code>SendCodeResult.java</code></td><td>发送结果对象</td><td>服务内部传递发送结果。</td></tr>
+  </table>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">C</span>Token / Config / Audit / Util 层</h3>
+  <table>
+    <tr><th>文件</th><th>作用</th><th>详细说明</th></tr>
+    <tr><td><code>JwtService.java</code></td><td>JWT 令牌服务</td><td>签发 Access/Refresh（RS256）、解码 JWT、提取 uid / token_type / jti。</td></tr>
+    <tr><td><code>TokenPair.java</code></td><td>令牌对对象</td><td>统一保存 access、refresh、过期时间、refreshTokenId。</td></tr>
+    <tr><td><code>RefreshTokenStore.java</code></td><td>白名单接口</td><td>抽象刷新令牌的存储、校验、撤销能力。</td></tr>
+    <tr><td><code>RedisRefreshTokenStore.java</code></td><td>Redis 实现</td><td>jti 存入 Redis 键 <code>auth:rt:{uid}:{jti}</code>，支持校验、单个撤销、整用户撤销。</td></tr>
+    <tr><td><code>AuthConfiguration.java</code></td><td>认证 Bean 配置</td><td>创建 PasswordEncoder、JwtEncoder、JwtDecoder 等核心 Bean，为双令牌提供安全基础。</td></tr>
+    <tr><td><code>SecurityConfig.java</code></td><td>安全配置</td><td>关闭 CSRF、启用 CORS、无状态会话、公开/鉴权路径规则、资源服务器 JWT 校验。</td></tr>
+    <tr><td><code>AuthProperties.java</code></td><td>配置属性类</td><td>@ConfigurationProperties(prefix="auth")，管理 Jwt / Verification / Password 三组配置并带默认值。</td></tr>
+    <tr><td><code>PemUtils.java</code></td><td>PEM 密钥工具</td><td>把 PEM 文件中的 RSA 私钥/公钥解析为 RSAPrivateKey / RSAPublicKey，供 RS256 签名验签。</td></tr>
+    <tr><td><code>LoginLog.java</code></td><td>审计实体</td><td>一次登录/注册审计记录。</td></tr>
+    <tr><td><code>LoginLogMapper.java</code></td><td>审计 Mapper</td><td>把日志写入数据库（MyBatis XML：insert）。</td></tr>
+    <tr><td><code>IdentifierType.java</code></td><td>账号类型枚举</td><td>PHONE / EMAIL。</td></tr>
+    <tr><td><code>ClientInfo.java</code></td><td>客户端信息</td><td>封装 IP 与 User-Agent，供审计与风控使用。</td></tr>
+    <tr><td><code>IdentifierValidator.java</code></td><td>标识校验工具</td><td>手机号、邮箱格式校验。</td></tr>
+  </table>
+</section>
+
+<!-- ============ 2. JWT 与双令牌 ============ -->
+<section id="jwt">
+  <h2 class="sec-title">二、JWT 与双令牌机制 <span class="tag">Access + Refresh</span></h2>
+  <p class="sec-desc">
+    JWT（JSON Web Token，RFC 7519）是把一组声明（Claims）以紧凑、URL 安全的字符串形式在双方之间传递的开放标准。
+    常被称为「无状态」认证，因为身份信息本身放在 Token 里，服务端不依赖 Session；但一旦需要注销、黑名单、刷新控制，
+    系统就不再是纯无状态——这正是本项目引入 Redis 白名单的原因。
+  </p>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">A</span>JWT 三段式结构 <span class="where">header.payload.signature</span></h3>
+  <div class="fig">
+    <svg viewBox="0 0 1120 300" width="1120" height="300" role="img" aria-label="JWT 结构">
+      <g>
+        <rect x="24" y="30" width="330" height="88" class="box t-box"/>
+        <text x="189" y="56" text-anchor="middle" class="t">Header 头部（元信息）</text>
+        <text x="189" y="80" text-anchor="middle" class="t2" style="fill:#a5d0ff">{"alg":"RS256","typ":"JWT"}</text>
+        <text x="189" y="100" text-anchor="middle" class="t2">签名算法 + 令牌类型</text>
+      </g>
+      <text x="374" y="78" class="t" style="fill:var(--amber)">.</text>
+
+      <g>
+        <rect x="394" y="30" width="400" height="88" class="box i-box"/>
+        <text x="594" y="56" text-anchor="middle" class="t">Payload 载荷（Claims）</text>
+        <text x="594" y="80" text-anchor="middle" class="t2" style="fill:#a7f3d0">iss / iat / exp / sub / jti</text>
+        <text x="594" y="100" text-anchor="middle" class="t2">uid / token_type / nickname</text>
+      </g>
+      <text x="814" y="78" class="t" style="fill:var(--amber)">.</text>
+
+      <g>
+        <rect x="834" y="30" width="270" height="88" class="box o-box"/>
+        <text x="969" y="56" text-anchor="middle" class="t">Signature 签名</text>
+        <text x="969" y="80" text-anchor="middle" class="t2">base64Url(header) + "." +</text>
+        <text x="969" y="100" text-anchor="middle" class="t2">base64Url(payload) + RSA 私钥</text>
+      </g>
+
+      <g>
+        <rect x="24" y="158" width="330" height="112" class="box t-box"/>
+        <text x="189" y="184" text-anchor="middle" class="t">Header 的作用</text>
+        <text x="189" y="208" text-anchor="middle" class="t2">告诉验签方用哪种算法验证</text>
+        <text x="189" y="228" text-anchor="middle" class="t2">本项目：RS256（非对称 RSA）</text>
+        <text x="189" y="248" text-anchor="middle" class="t2">kid=zhiguang-key 标识密钥</text>
+      </g>
+      <g>
+        <rect x="394" y="158" width="400" height="112" class="box i-box"/>
+        <text x="594" y="184" text-anchor="middle" class="t">Payload 的作用</text>
+        <text x="594" y="206" text-anchor="middle" class="t2">携带用户身份与元数据</text>
+        <text x="594" y="226" text-anchor="middle" class="t2">exp 控制过期；jti 令牌唯一 ID</text>
+        <text x="594" y="246" text-anchor="middle" class="t2">token_type 区分 access / refresh</text>
+      </g>
+      <g>
+        <rect x="834" y="158" width="270" height="112" class="box o-box"/>
+        <text x="969" y="184" text-anchor="middle" class="t">Signature 的作用</text>
+        <text x="969" y="208" text-anchor="middle" class="t2">防止 Header/Payload 被篡改</text>
+        <text x="969" y="228" text-anchor="middle" class="t2">验证来源与完整性</text>
+        <text x="969" y="248" text-anchor="middle" class="t2">公钥验签 → 可信 + 未过期</text>
+      </g>
+    </svg>
+    <div class="cap">图 2-1：JWT = Header.Payload.Signature，三部分均 Base64Url 编码后以点号拼接</div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">B</span>双令牌分工 <span class="where">Access Token vs Refresh Token</span></h3>
+  <table>
+    <tr><th>维度</th><th>Access Token（访问令牌）</th><th>Refresh Token（刷新令牌）</th></tr>
+    <tr><td>用途</td><td>访问业务接口，证明「我是 XX 用户」</td><td>只在认证接口换取新的令牌对</td></tr>
+    <tr><td>有效期</td><td>短：15 分钟（本项目配置）</td><td>长：7 天（本项目配置）</td></tr>
+    <tr><td>携带位置</td><td><code>Authorization: Bearer &lt;access&gt;</code></td><td>请求体（<code>/token/refresh</code> 等）</td></tr>
+    <tr><td>校验方式</td><td>无状态：仅验签 + 检查过期，不查库</td><td>验签 + 检查 Redis 白名单（轻状态）</td></tr>
+    <tr><td>可撤销性</td><td>难以即时撤销（靠短过期自然失效）</td><td>删除 Redis 白名单记录即失效（可踢下线）</td></tr>
+    <tr><td>核心声明</td><td><code>uid / nickname / token_type=access</code></td><td><code>uid / jti / token_type=refresh</code></td></tr>
+    <tr><td>风险窗口</td><td>被盗最多使用 15 分钟</td><td>被盗可被白名单撤销，且仅在刷新接口使用</td></tr>
+  </table>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">C</span>为什么不用「一个长期有效的 JWT」</h3>
+  <div class="grid3">
+    <div class="card">
+      <h3>安全性更高</h3>
+      <p>30 天不失效的 JWT 一旦泄露，黑客可长期伪装；且无状态 JWT 后端默认无法回收。双令牌把风险窗口压到 15 分钟，Refresh Token 泄露也能通过 Redis 白名单立即撤销。</p>
+    </div>
+    <div class="card">
+      <h3>体验更好（无感续期）</h3>
+      <p>Access Token 过期后，前端用 Refresh Token 静默调一次刷新接口即可续命，用户 7 天内无需重复输入密码，只有 Refresh Token 真正过期才需要重新登录。</p>
+    </div>
+    <div class="card">
+      <h3>可控的在线状态</h3>
+      <p>Refresh Token 的 jti 存 Redis，可实现单点登录、踢人下线、设备/风控校验；业务服务只验 Access Token 不查库，兼顾集群扩展性与会话可管理性。</p>
+    </div>
+  </div>
+
+  <div class="callout good">
+    <b>设计哲学：</b>短命的 Access Token 负责「快」（无状态验签、分布式友好），受控的 Refresh Token 负责「管」
+    （白名单、轮换、撤销）。两者配合，兼顾无状态认证的性能与长期登录体验的可用性。
+  </div>
+</section>
+
+<!-- ============ 3. 认证流程 ============ -->
+<section id="flows">
+  <h2 class="sec-title">三、认证流程详解 <span class="tag">7 条链路</span></h2>
+  <p class="sec-desc">
+    以下流程全部对照 <span class="mono">AuthController</span> → <span class="mono">AuthService</span> →
+    <span class="mono">VerificationService / JwtService / RedisRefreshTokenStore / LoginLogService</span> 的真实调用链绘制。
+    每个步骤标注了执行位置（类名），与 5.3 节代码讲解一一对应。
+  </p>
+
+  <h3 class="step-title" style="margin-top:26px"><span class="sn">1</span>发送验证码 <span class="where">POST /api/v1/auth/send-code</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>校验账号格式 <span class="who">AuthService.sendCode</span></h4><p>按 <code>identifierType</code> 调用 <code>IdentifierValidator</code> 校验手机号 / 邮箱格式，非法立即抛 <code>BusinessException</code>。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>标准化账号 <span class="who">AuthService</span></h4><p>手机号去空格、邮箱转小写，避免同一账号因格式差异被重复注册。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>存在性检查（按场景）<span class="who">UserService.existsByPhone / existsByEmail</span></h4><p>注册场景要求账号<b>不存在</b>；登录 / 重置密码场景要求账号<b>已存在</b>，否则抛异常。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>发送间隔 + 每日限额 <span class="who">VerificationService.sendCode</span></h4><p>Redis 键 <code>auth:code:last:scene:id</code> 用 <code>setIfAbsent</code> 实现 60 秒间隔；<code>auth:code:count:scene:id:date</code> 用 INCR 统计每日上限（默认 10 次）。</p></div></div>
+    <div class="fstep"><div class="fn">5</div><div class="fc"><h4>生成随机码并存储 <span class="who">RedisVerificationCodeStore</span></h4><p><code>SecureRandom</code> 生成 6 位数字码，存入 Redis Hash（code / maxAttempts / attempts），TTL 5 分钟。</p></div></div>
+    <div class="fstep"><div class="fn">6</div><div class="fc"><h4>调用发送器 <span class="who">LoggingCodeSender</span></h4><p>开发环境只写日志不真实发送；生产可替换短信 / 邮件实现（<code>CodeSender</code> 接口解耦）。</p></div></div>
+    <div class="fstep"><div class="fn">7</div><div class="fc"><h4>返回响应 <span class="who">AuthService</span></h4><p>返回 <code>SendCodeResponse(identifier, scene, expireSeconds=300)</code>，不返回验证码本身。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">2</span>注册并自动登录 <span class="where">POST /api/v1/auth/register</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>协议检查 <span class="who">AuthService.register</span></h4><p>未勾选 <code>agreeTerms</code> 直接抛 <code>TERMS_NOT_ACCEPTED</code>。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>格式校验 + 标准化 <span class="who">AuthService</span></h4><p>复用发送验证码时的校验与清洗逻辑。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>验证码校验 <span class="who">VerificationService.verify</span></h4><p>校验 REGISTER 场景验证码；错误次数达到上限后锁定（键延长 TTL 30 分钟）。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>构建用户对象 <span class="who">User.builder()</span></h4><p>自动生成昵称「知光用户 + 随机 8 位」、默认头像、<code>tagsJson="[]"</code>。</p></div></div>
+    <div class="fstep"><div class="fn">5</div><div class="fc"><h4>可选密码加密 <span class="who">BCryptPasswordEncoder.encode</span></h4><p>若提供密码：先过复杂度策略（≥8 位且含字母和数字），再 BCrypt(cost=12) 哈希后存 <code>passwordHash</code>。</p></div></div>
+    <div class="fstep"><div class="fn">6</div><div class="fc"><h4>创建用户 <span class="who">UserService.createUser</span></h4><p>写入 MySQL <code>users</code> 表，得到自增 ID。</p></div></div>
+    <div class="fstep"><div class="fn">7</div><div class="fc"><h4>签发令牌对 <span class="who">JwtService.issueTokenPair</span></h4><p>RS256 签发 Access（15min）+ Refresh（7 天），Refresh 携带唯一 <code>jti</code>。</p></div></div>
+    <div class="fstep"><div class="fn">8</div><div class="fc"><h4>存入白名单 <span class="who">RedisRefreshTokenStore.storeToken</span></h4><p>键 <code>auth:rt:{userId}:{jti}</code> 值 "1"，TTL 与 Refresh 过期时间一致。</p></div></div>
+    <div class="fstep"><div class="fn">9</div><div class="fc"><h4>记录审计日志 <span class="who">LoginLogService.record</span></h4><p>channel=REGISTER、状态 SUCCESS、IP / UA 一并入库 <code>login_logs</code>。</p></div></div>
+    <div class="fstep"><div class="fn">10</div><div class="fc"><h4>返回认证响应 <span class="who">AuthService</span></h4><p><code>AuthResponse(user, token)</code>：用户概要 + 双令牌及过期时间。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">3</span>登录并获取令牌对 <span class="where">POST /api/v1/auth/login</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>校验 + 标准化账号 <span class="who">AuthService.login</span></h4><p>与注册一致，先保证格式合法、数据干净。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>按账号查用户 <span class="who">UserService.findByPhone / findByEmail</span></h4><p>用户不存在抛 <code>IDENTIFIER_NOT_FOUND</code>。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>凭证校验（双通道）<span class="who">AuthService</span></h4><p>有 password 走密码登录：<code>passwordEncoder.matches</code> 比对 BCrypt 哈希；有 code 走验证码登录：<code>VerificationService.verify(LOGIN)</code>。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>失败先审计再抛异常 <span class="who">LoginLogService</span></h4><p>密码错误时先写 FAILED 日志（含 IP / UA / channel=PASSWORD），再抛 <code>INVALID_CREDENTIALS</code>，便于安全审计。</p></div></div>
+    <div class="fstep"><div class="fn">5</div><div class="fc"><h4>签发令牌对 + 白名单 <span class="who">JwtService / RedisRefreshTokenStore</span></h4><p>登录成功立即签发新令牌对并写入白名单，实现多端多会话并存。</p></div></div>
+    <div class="fstep"><div class="fn">6</div><div class="fc"><h4>审计 SUCCESS + 返回 <span class="who">LoginLogService / AuthService</span></h4><p>记录成功日志，返回 <code>AuthResponse</code>。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">4</span>用 Refresh Token 刷新令牌 <span class="where">POST /api/v1/auth/token/refresh</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>解码 Refresh Token <span class="who">JwtService.decode</span></h4><p>用 RSA 公钥验签并解析；签名错误或过期抛 <code>REFRESH_TOKEN_INVALID</code>。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>校验令牌类型 <span class="who">JwtService.extractTokenType</span></h4><p>要求 <code>token_type == "refresh"</code>，防止拿 Access Token 来刷新。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>提取 uid + jti <span class="who">JwtService</span></h4><p>从 claims 中取出用户 ID 与令牌 ID（白名单键）。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>校验白名单 <span class="who">RedisRefreshTokenStore.isTokenValid</span></h4><p>键存在且值为 "1" 才算有效；已被撤销 / 轮换的旧令牌在此被拒绝。</p></div></div>
+    <div class="fstep"><div class="fn">5</div><div class="fc"><h4>查用户 + 签发新对 <span class="who">UserService / JwtService</span></h4><p>确认用户仍存在，签发全新 Access + Refresh。</p></div></div>
+    <div class="fstep"><div class="fn">6</div><div class="fc"><h4>令牌轮换 <span class="who">RedisRefreshTokenStore</span></h4><p>先 <code>revokeToken</code> 删除旧 jti，再 <code>storeToken</code> 写入新 jti——旧 Refresh 立即失效，降低重放风险。</p></div></div>
+    <div class="fstep"><div class="fn">7</div><div class="fc"><h4>返回 <span class="who">AuthService</span></h4><p>返回 <code>TokenResponse(accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt)</code>。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">5</span>登出并撤销刷新令牌 <span class="where">POST /api/v1/auth/logout</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>安全解码 <span class="who">AuthService.logout</span></h4><p>用 <code>decodeRefreshTokenSafely</code> 解析：失败返回 <code>Optional.empty()</code> 并静默跳过，不抛异常（幂等登出）。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>类型检查 <span class="who">AuthService</span></h4><p>仅当 <code>token_type == "refresh"</code> 时继续，否则直接返回。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>撤销白名单记录 <span class="who">RedisRefreshTokenStore.revokeToken</span></h4><p>删除 <code>auth:rt:{userId}:{jti}</code>，该会话无法再刷新；Access Token 依赖短过期自然失效。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>返回 204 <span class="who">AuthController</span></h4><p><code>ResponseEntity.noContent()</code>，空响应体。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">6</span>用验证码重置密码 <span class="where">POST /api/v1/auth/password/reset</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>校验格式 + 密码策略 <span class="who">AuthService.resetPassword</span></h4><p>先验账号格式，再验新密码（≥8 位、含字母和数字），不满足抛 <code>PASSWORD_POLICY_VIOLATION</code>。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>标准化 + 查用户 <span class="who">UserService</span></h4><p>用户不存在抛 <code>IDENTIFIER_NOT_FOUND</code>。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>验证码校验 <span class="who">VerificationService.verify</span></h4><p>校验 RESET_PASSWORD 场景，成功后验证码即被删除，防止复用。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>更新密码哈希 <span class="who">BCrypt / UserService.updatePassword</span></h4><p>新密码 BCrypt 加密后更新数据库。</p></div></div>
+    <div class="fstep"><div class="fn">5</div><div class="fc"><h4>撤销全部刷新令牌 <span class="who">RedisRefreshTokenStore.revokeAll</span></h4><p>按模式 <code>auth:rt:{userId}:*</code> 删除该用户所有会话，强制重新登录——改密后旧登录态逐步失效。</p></div></div>
+    <div class="fstep"><div class="fn">6</div><div class="fc"><h4>返回 204 <span class="who">AuthController</span></h4><p><code>ResponseEntity.noContent()</code>。</p></div></div>
+  </div>
+
+  <h3 class="step-title" style="margin-top:30px"><span class="sn">7</span>查询当前用户 <span class="where">GET /api/v1/auth/me</span></h3>
+  <div class="flow">
+    <div class="fstep"><div class="fn">1</div><div class="fc"><h4>Spring Security 校验 JWT <span class="who">BearerTokenAuthenticationFilter</span></h4><p>请求携带 <code>Authorization: Bearer &lt;access&gt;</code>，过滤器验签、查过期，通过后把 <code>Jwt</code> 对象放入安全上下文。</p></div></div>
+    <div class="fstep"><div class="fn">2</div><div class="fc"><h4>注入当前令牌 <span class="who">AuthController.me</span></h4><p><code>@AuthenticationPrincipal Jwt jwt</code> 直接把解析后的 JWT 注入方法参数，无需前端传用户 ID，杜绝身份伪造。</p></div></div>
+    <div class="fstep"><div class="fn">3</div><div class="fc"><h4>提取用户 ID <span class="who">JwtService.extractUserId</span></h4><p>从 claims 的 <code>uid</code> 取出 Long 型用户 ID（兼容 Number / String 两种编码）。</p></div></div>
+    <div class="fstep"><div class="fn">4</div><div class="fc"><h4>查询并返回 <span class="who">AuthService.me</span></h4><p>按 ID 查库，用户实体映射为 <code>AuthUserResponse</code> 返回。</p></div></div>
+  </div>
+</section>

@@ -1,0 +1,8 @@
+.git
+.idea
+target
+docs
+deploy
+db
+*.log
+hs_err_pid*.log

@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知光平台 · 搜索系统模块深度解析（代码逐行版）</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --bg2: #0f1a2e;
+    --panel: #111d33;
+    --panel2: #16233d;
+    --line: #243550;
+    --text: #dbe6f5;
+    --muted: #8ea3c0;
+    --cyan: #22d3ee;
+    --blue: #60a5fa;
+    --violet: #a78bfa;
+    --amber: #fbbf24;
+    --emerald: #34d399;
+    --rose: #fb7185;
+    --mono: "Cascadia Code", Consolas, "JetBrains Mono", Menlo, monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: radial-gradient(1200px 600px at 20% -10%, #16294d 0%, var(--bg) 45%) fixed, var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.7;
+    font-size: 15px;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 0 24px; }
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(11, 18, 32, .88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav .wrap { display: flex; align-items: center; gap: 16px; height: 54px; overflow-x: auto; white-space: nowrap; }
+  nav .brand { font-weight: 700; color: var(--cyan); letter-spacing: .5px; }
+  nav a.navlink { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+  nav a.navlink:hover { color: var(--text); text-decoration: none; }
+
+  header.hero { padding: 60px 0 38px; }
+  .hero h1 { font-size: 32px; line-height: 1.35; letter-spacing: .5px; }
+  .hero h1 .hl { background: linear-gradient(90deg, var(--cyan), var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .sub { color: var(--muted); margin-top: 12px; max-width: 900px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 28px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .stat .n { font-size: 25px; font-weight: 700; color: var(--cyan); font-family: var(--mono); }
+  .stat .l { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+  section { padding: 44px 0 6px; scroll-margin-top: 62px; }
+  .sec-title { font-size: 23px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sec-title .tag {
+    font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: rgba(34, 211, 238, .12); color: var(--cyan); border: 1px solid rgba(34, 211, 238, .3);
+  }
+  .sec-desc { color: var(--muted); margin-bottom: 20px; max-width: 950px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h3 { font-size: 16px; margin-bottom: 8px; color: var(--cyan); }
+  .card p, .card li { color: var(--muted); font-size: 14px; }
+  .card ul { padding-left: 18px; margin-top: 6px; }
+  .card li { margin: 4px 0; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; margin: 2px 3px 2px 0; }
+  .pill.cyan { background: rgba(34,211,238,.12); color: var(--cyan); border: 1px solid rgba(34,211,238,.3); }
+  .pill.emerald { background: rgba(52,211,153,.12); color: var(--emerald); border: 1px solid rgba(52,211,153,.3); }
+  .pill.amber { background: rgba(251,191,36,.12); color: var(--amber); border: 1px solid rgba(251,191,36,.3); }
+  .pill.rose { background: rgba(251,113,133,.12); color: var(--rose); border: 1px solid rgba(251,113,133,.3); }
+  .pill.violet { background: rgba(167,139,250,.12); color: var(--violet); border: 1px solid rgba(167,139,250,.3); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--panel2); color: var(--cyan); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  td code, p code, li code { font-family: var(--mono); font-size: 12.5px; background: rgba(96,165,250,.12); color: #a5d0ff; padding: 1px 5px; border-radius: 5px; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+
+  pre.code {
+    background: #0a1424; border: 1px solid var(--line); border-radius: 12px;
+    padding: 15px 17px; overflow-x: auto; font-family: var(--mono); font-size: 12.6px; line-height: 1.62;
+    white-space: pre;
+  }
+  pre.code .c { color: #64748b; }
+  pre.code .k { color: #c4b5fd; }
+  pre.code .s { color: #86efac; }
+  pre.code .f { color: #7dd3fc; }
+  pre.code .n { color: #fbbf24; }
+
+  /* ---------- step: code + explanation ---------- */
+  .step-title { display: flex; align-items: center; gap: 10px; margin: 26px 0 12px; font-size: 17px; font-weight: 700; color: var(--text); }
+  .step-title .sn {
+    flex: 0 0 auto; width: 27px; height: 27px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--cyan), var(--blue)); color: #06121f;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800;
+  }
+  .step-title .where { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; margin-left: auto; }
+  .step {
+    display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 16px; margin: 0 0 16px;
+  }
+  @media (max-width: 960px) { .step { grid-template-columns: 1fr; } }
+  .code-panel { background: #0a1424; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
+  .code-panel .code-title {
+    background: var(--panel2); color: var(--cyan); font-family: var(--mono); font-size: 12px;
+    padding: 8px 14px; border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap;
+  }
+  .code-panel pre { border: none; border-radius: 0; border-top: none; }
+  .explain-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .explain-panel h4 { color: var(--text); font-size: 14.5px; margin-bottom: 7px; }
+  .explain-panel p, .explain-panel li { color: var(--muted); font-size: 13.5px; margin: 5px 0; }
+  .explain-panel ul { padding-left: 18px; }
+  .explain-panel b { color: var(--text); }
+  .explain-panel .why { color: var(--amber); font-size: 13px; }
+
+  .fig { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 14px 0; overflow-x: auto; }
+  .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  .fig .cap { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  .flow-step { border-left: 3px solid var(--cyan); padding: 4px 0 4px 16px; margin: 12px 0; }
+  .flow-step h4 { color: var(--text); font-size: 14.5px; }
+  .flow-step p { color: var(--muted); font-size: 13.5px; }
+
+  .callout { border-radius: 12px; padding: 14px 18px; margin: 12px 0; border: 1px solid; font-size: 14px; }
+  .callout.warn { background: rgba(251,191,36,.07); border-color: rgba(251,191,36,.35); color: #fde68a; }
+  .callout.info { background: rgba(96,165,250,.07); border-color: rgba(96,165,250,.35); color: #bfdbfe; }
+  .callout.good { background: rgba(52,211,153,.07); border-color: rgba(52,211,153,.35); color: #a7f3d0; }
+
+  footer { border-top: 1px solid var(--line); margin-top: 60px; padding: 30px 0 50px; color: var(--muted); font-size: 13px; }
+  .fileline { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+
+  .box { rx: 9; ry: 9; }
+  .t-box { fill: #0e2a45; stroke: #1f6f9e; stroke-width: 1.2; }
+  .i-box { fill: #0d2f2b; stroke: #18906f; stroke-width: 1.2; }
+  .o-box { fill: #2b1e3f; stroke: #7c5cbf; stroke-width: 1.2; }
+  .a-box { fill: #352417; stroke: #c28a2f; stroke-width: 1.2; }
+  .t { fill: #cfeafd; font-size: 12.5px; font-family: var(--sans); font-weight: 600; }
+  .t2 { fill: #8fb4cf; font-size: 10.5px; font-family: var(--sans); }
+  .lbl { fill: #8ea3c0; font-size: 11px; font-family: var(--sans); }
+  .arrow { stroke: #5c7a9e; stroke-width: 1.4; fill: none; }
+  .arrow-t { fill: #5c7a9e; font-size: 10.5px; font-family: var(--sans); }
+  .dash { stroke-dasharray: 5 4; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <span class="brand">知光搜索系统</span>
+    <a class="navlink" href="#overview">模块概览</a>
+    <a class="navlink" href="#arch">总体架构</a>
+    <a class="navlink" href="#api">API 层</a>
+    <a class="navlink" href="#search-flow">搜索流程</a>
+    <a class="navlink" href="#suggest">联想建议</a>
+    <a class="navlink" href="#cursor">游标分页</a>
+    <a class="navlink" href="#lifecycle">索引生命周期</a>
+    <a class="navlink" href="#outbox">Outbox 增量</a>
+    <a class="navlink" href="#highlights">设计亮点</a>
+    <a class="navlink" href="#notes">代码观察</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>知光平台 · <span class="hl">搜索系统模块</span>代码逐行解析</h1>
+    <p class="sub">
+      本文档基于《10_搜索系统.pdf》设计说明，并结合 <span class="mono">zhiguang_be</span> 项目
+      <span class="mono">src/main/java/com/tongji/search/</span> 实际代码逐项核对而成。
+      每一环节均给出<b>对应的真实代码片段 + 详细解释</b>，覆盖关键词搜索、联想建议、索引初始化、
+      历史回灌、Outbox 增量更新，以及 multi_match / function_score / highlight / search_after 等核心机制。
+    </p>
+    <div class="stats">
+      <div class="stat"><div class="n">2</div><div class="l">对外 REST API</div></div>
+      <div class="stat"><div class="n">8</div><div class="l">search 包 Java 类</div></div>
+      <div class="stat"><div class="n">1</div><div class="l">ES 索引</div></div>
+      <div class="stat"><div class="n">18</div><div class="l">Mapping 字段</div></div>
+      <div class="stat"><div class="n">5 维</div><div class="l">复合排序</div></div>
+      <div class="stat"><div class="n">4000</div><div class="l">正文字符上限</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ 1. 模块概览 ============ -->
+<section id="overview">
+  <h2 class="sec-title">一、模块定位与核心问题 <span class="tag">概览</span></h2>
+  <p class="sec-desc">
+    search 包是一套围绕「内容搜索、搜索联想、Elasticsearch 索引初始化、历史数据回灌、Outbox 增量索引更新」
+    构建的搜索基础设施模块，位于 <span class="mono">src/main/java/com/tongji/search/</span>。
+    它解决的核心问题是：知识内容如何被关键词快速检索到、如何兼顾“文本相关性”与“业务热度”、
+    如何支持高亮 / 标签过滤 / 稳定分页，以及索引如何随内容变更持续同步。
+  </p>
+  <div class="grid3">
+    <div class="card">
+      <h3>为什么不用数据库搜</h3>
+      <p>业务库（MySQL）直接做复杂关键词搜索会遇到：文本匹配能力有限、中文分词差、排序不灵活、高亮难生成、大搜索量压垮数据库。</p>
+      <p style="margin-top:8px"><span class="pill emerald">结论</span>业务数据存数据库，检索能力交给 ES。</p>
+    </div>
+    <div class="card">
+      <h3>搜索不只是“搜得到”</h3>
+      <p>标题命中应更靠前、相关内容在前、更新且互动更高的内容更易出现。因此不是简单 match，而是：</p>
+      <p style="margin-top:8px"><span class="pill cyan">multi_match(title^3, body)</span><span class="pill cyan">function_score 加权</span><span class="pill cyan">多字段稳定排序</span></p>
+    </div>
+    <div class="card">
+      <h3>索引必须“活”起来</h3>
+      <p>第一阶段：索引怎么建起来（Mapping + 历史回灌）；第二阶段：后续如何保持更新（发布/更新/删除后持续同步）。</p>
+      <p style="margin-top:8px"><span class="pill emerald">初始化</span><span class="pill emerald">回灌</span><span class="pill emerald">增量消费</span></p>
+    </div>
+  </div>
+  <div class="callout info" style="margin-top:16px">
+    模块不是“只会查 ES”的轻量接口，而是一套完整的<b>搜索索引生命周期管理</b>模块：
+    对外由 Controller + Service 提供检索/联想接口，对内由启动初始化、历史回灌、Transactional Outbox + Canal + Kafka 驱动索引增量更新。
+  </div>
+</section>
+
+<!-- ============ 2. 总体架构 ============ -->
+<section id="arch">
+  <h2 class="sec-title">二、总体架构：查询链路 + 建索引链路 <span class="tag">双链路</span></h2>
+  <p class="sec-desc">整个模块的工作流可以拆成“查询链路”（读）和“建索引链路”（写）两条主线，两条链路在 Elasticsearch 索引处汇合。后续所有章节都围绕这两条链路上的每一步展开。</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 1080 620" width="1080" height="620" role="img" aria-label="搜索模块双链路架构图">
+      <text x="30" y="34" class="t" style="fill:var(--rose)">查询链路（读）</text>
+      <line x1="30" y1="44" x2="1050" y2="44" class="arrow" style="stroke:var(--rose);stroke-width:1.2"/>
+      <text x="30" y="352" class="t" style="fill:var(--emerald)">建索引链路（写）</text>
+      <line x1="30" y1="362" x2="1050" y2="362" class="arrow" style="stroke:var(--emerald);stroke-width:1.2"/>
+
+      <g>
+        <rect x="30" y="80" width="150" height="54" class="box a-box"/>
+        <text x="105" y="103" text-anchor="middle" class="t">客户端 / 前端</text>
+        <text x="105" y="121" text-anchor="middle" class="t2">搜索框 · 结果页</text>
+      </g>
+      <line x1="180" y1="107" x2="232" y2="107" class="arrow"/>
+      <text x="206" y="96" text-anchor="middle" class="arrow-t">GET /search</text>
+
+      <g>
+        <rect x="238" y="80" width="160" height="54" class="box t-box"/>
+        <text x="318" y="103" text-anchor="middle" class="t">SearchController</text>
+        <text x="318" y="121" text-anchor="middle" class="t2">参数校验 · 解析 JWT</text>
+      </g>
+      <line x1="398" y1="107" x2="450" y2="107" class="arrow"/>
+
+      <g>
+        <rect x="456" y="80" width="190" height="54" class="box t-box"/>
+        <text x="551" y="103" text-anchor="middle" class="t">SearchServiceImpl</text>
+        <text x="551" y="121" text-anchor="middle" class="t2">multi_match · function_score</text>
+      </g>
+      <line x1="646" y1="107" x2="698" y2="107" class="arrow"/>
+
+      <g>
+        <rect x="704" y="80" width="170" height="54" class="box o-box"/>
+        <text x="789" y="103" text-anchor="middle" class="t">Elasticsearch</text>
+        <text x="789" y="121" text-anchor="middle" class="t2">zhiguang_content_index</text>
+      </g>
+      <line x1="874" y1="107" x2="926" y2="107" class="arrow"/>
+
+      <g>
+        <rect x="932" y="80" width="118" height="54" class="box a-box"/>
+        <text x="991" y="103" text-anchor="middle" class="t">FeedItemResponse</text>
+        <text x="991" y="121" text-anchor="middle" class="t2">视图装配</text>
+      </g>
+
+      <g>
+        <rect x="456" y="190" width="190" height="54" class="box i-box"/>
+        <text x="551" y="213" text-anchor="middle" class="t">CounterService</text>
+        <text x="551" y="231" text-anchor="middle" class="t2">点赞/收藏 计数 + 位图</text>
+      </g>
+      <line x1="551" y1="134" x2="551" y2="184" class="arrow dash"/>
+      <text x="562" y="163" class="arrow-t">liked / faved（登录态）</text>
+
+      <g>
+        <rect x="30" y="395" width="150" height="54" class="box t-box"/>
+        <text x="105" y="418" text-anchor="middle" class="t">KnowPostService</text>
+        <text x="105" y="436" text-anchor="middle" class="t2">发布/更新/删除</text>
+      </g>
+      <line x1="180" y1="422" x2="232" y2="422" class="arrow"/>
+      <text x="206" y="411" text-anchor="middle" class="arrow-t">同一事务写入</text>
+
+      <g>
+        <rect x="238" y="395" width="150" height="54" class="box i-box"/>
+        <text x="313" y="418" text-anchor="middle" class="t">outbox 表</text>
+        <text x="313" y="436" text-anchor="middle" class="t2">MySQL binlog</text>
+      </g>
+      <line x1="388" y1="422" x2="440" y2="422" class="arrow"/>
+
+      <g>
+        <rect x="446" y="395" width="130" height="54" class="box i-box"/>
+        <text x="511" y="418" text-anchor="middle" class="t">Canal</text>
+        <text x="511" y="436" text-anchor="middle" class="t2">订阅 outbox</text>
+      </g>
+      <line x1="576" y1="422" x2="628" y2="422" class="arrow"/>
+
+      <g>
+        <rect x="634" y="395" width="150" height="54" class="box i-box"/>
+        <text x="709" y="418" text-anchor="middle" class="t">Kafka</text>
+        <text x="709" y="436" text-anchor="middle" class="t2">canal-outbox</text>
+      </g>
+      <line x1="784" y1="422" x2="836" y2="422" class="arrow"/>
+
+      <g>
+        <rect x="842" y="395" width="208" height="54" class="box i-box"/>
+        <text x="946" y="418" text-anchor="middle" class="t">CanalOutboxConsumerSearch</text>
+        <text x="946" y="436" text-anchor="middle" class="t2">upsert / softDelete</text>
+      </g>
+
+      <g>
+        <rect x="704" y="490" width="170" height="54" class="box i-box"/>
+        <text x="789" y="513" text-anchor="middle" class="t">SearchIndexService</text>
+        <text x="789" y="531" text-anchor="middle" class="t2">索引写入 · 历史回灌</text>
+      </g>
+      <line x1="874" y1="449" x2="789" y2="484" class="arrow dash"/>
+      <text x="870" y="472" class="arrow-t">增量消费</text>
+      <line x1="789" y1="544" x2="789" y2="140" class="arrow dash" style="stroke:var(--emerald)"/>
+      <text x="800" y="330" class="arrow-t" style="fill:var(--emerald)">写入索引（覆盖写同一文档 ID）</text>
+
+      <g>
+        <rect x="30" y="490" width="170" height="54" class="box o-box"/>
+        <text x="115" y="513" text-anchor="middle" class="t">SearchIndexInitializer</text>
+        <text x="115" y="531" text-anchor="middle" class="t2">启动时建索引 + Mapping</text>
+      </g>
+      <line x1="200" y1="517" x2="700" y2="517" class="arrow dash"/>
+      <text x="430" y="507" text-anchor="middle" class="arrow-t">不存在则创建</text>
+
+      <g>
+        <rect x="30" y="560" width="170" height="50" class="box a-box"/>
+        <text x="115" y="582" text-anchor="middle" class="t">MySQL know_posts</text>
+        <text x="115" y="597" text-anchor="middle" class="t2">历史公开内容分页</text>
+      </g>
+      <line x1="200" y1="585" x2="700" y2="540" class="arrow dash"/>
+      <text x="430" y="575" text-anchor="middle" class="arrow-t">索引为空 → 回灌</text>
+    </svg>
+    <div class="legend">
+      <span><i style="background:var(--rose)"></i>查询链路</span>
+      <span><i style="background:var(--emerald)"></i>建索引链路</span>
+      <span><i style="background:#60a5fa"></i>读/写服务</span>
+      <span><i style="background:#a78bfa"></i>基础设施</span>
+      <span><i style="background:#fbbf24"></i>边界组件</span>
+    </div>
+    <div class="cap">图 1：搜索模块双链路架构（查询链路 = 蓝；索引同步链路 = 绿）</div>
+  </div>
+</section>
+
+<!-- ============ 3. API 层 ============ -->
+<section id="api">
+  <h2 class="sec-title">三、API 层：Controller 与 DTO <span class="tag">入口</span></h2>
+  <p class="sec-desc">Controller 是查询链路的入口：接收参数、做基础校验、解析登录态，然后委托 Service。下面逐步看真实代码。</p>
+
+  <div class="step-title"><span class="sn">1</span>Controller 字段与类级注解<span class="where">SearchController.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">src/main/java/com/tongji/search/api/SearchController.java</div>
+      <pre class="code"><span class="k">@RestController</span>
+<span class="k">@RequestMapping</span>(<span class="s">"/api/v1/search"</span>)
+<span class="k">@Validated</span>
+<span class="k">@RequiredArgsConstructor</span>
+<span class="k">public class</span> SearchController {
+
+    <span class="k">private final</span> SearchService searchService;
+    <span class="k">private final</span> JwtService jwtService;</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行解释</h4>
+      <ul>
+        <li><b>@RestController</b>：声明这是一个返回 JSON 的 REST 控制器。</li>
+        <li><b>@RequestMapping("/api/v1/search")</b>：本类所有接口统一挂在 <code>/api/v1/search</code> 前缀下。</li>
+        <li><b>@Validated</b>：开启方法级参数校验，让 <code>@NotBlank</code> / <code>@Min</code> 生效。</li>
+        <li><b>@RequiredArgsConstructor</b>：Lombok 为 final 字段生成构造器，实现构造器注入。</li>
+        <li><b>searchService</b>：查询逻辑的委托对象；<b>jwtService</b>：从 JWT 中解出当前用户 ID。</li>
+      </ul>
+      <p class="why">设计要点：Controller 只做“接参数 + 校验 + 转交”，不写业务逻辑，职责单一。</p>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>关键词搜索接口 search()<span class="where">SearchController.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">GET /api/v1/search</div>
+      <pre class="code"><span class="k">@GetMapping</span>
+<span class="k">public</span> SearchResponse search(
+    <span class="k">@RequestParam</span>(<span class="s">"q"</span>) <span class="k">@NotBlank</span> String q,
+    <span class="k">@RequestParam</span>(value = <span class="s">"size"</span>, required = <span class="k">false</span>,
+                  defaultValue = <span class="s">"20"</span>) <span class="k">@Min</span>(<span class="n">1</span>) <span class="k">int</span> size,
+    <span class="k">@RequestParam</span>(value = <span class="s">"tags"</span>, required = <span class="k">false</span>) String tagsCsv,
+    <span class="k">@RequestParam</span>(value = <span class="s">"after"</span>, required = <span class="k">false</span>) String after,
+    <span class="k">@AuthenticationPrincipal</span> Jwt jwt) {
+
+    Long userId = (jwt == <span class="k">null</span>)
+        ? <span class="k">null</span>
+        : jwtService.extractUserId(jwt);
+    <span class="k">return</span> searchService.search(q, size, tagsCsv, after, userId);
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行解释</h4>
+      <ul>
+        <li><b>q</b>：搜索关键词，<code>@NotBlank</code> 保证必填且不能是空白串。</li>
+        <li><b>size</b>：返回条数，缺省 20，<code>@Min(1)</code> 保证最小 1。</li>
+        <li><b>tags</b>：逗号分隔的标签过滤串（可选，前端暂未传，后端已支持解析）。</li>
+        <li><b>after</b>：Base64URL 游标（可选），用于 search_after 翻页。</li>
+        <li><b>@AuthenticationPrincipal Jwt</b>：由 Spring Security Resource Server 注入当前 JWT；未登录时为 null。</li>
+        <li><b>userId</b>：登录态下解出用户 ID 传给 Service，用于回填 <code>liked / faved</code>；未登录则传 null。</li>
+      </ul>
+      <p class="why">设计要点：登录信息以“可空 userId”形式下传，Service 据此决定是否做个性化查询，保持接口对游客可用。</p>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">3</span>联想建议接口 suggest()<span class="where">SearchController.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">GET /api/v1/search/suggest</div>
+      <pre class="code"><span class="k">@GetMapping</span>(<span class="s">"/suggest"</span>)
+<span class="k">public</span> SuggestResponse suggest(
+    <span class="k">@RequestParam</span>(<span class="s">"prefix"</span>) <span class="k">@NotBlank</span> String prefix,
+    <span class="k">@RequestParam</span>(value = <span class="s">"size"</span>, required = <span class="k">false</span>,
+                  defaultValue = <span class="s">"10"</span>) <span class="k">@Min</span>(<span class="n">1</span>) <span class="k">int</span> size) {
+    <span class="k">return</span> searchService.suggest(prefix, size);
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>逐行解释</h4>
+      <ul>
+        <li><b>prefix</b>：用户输入的前缀，必填。</li>
+        <li><b>size</b>：候选条数，缺省 10，最小 1。</li>
+        <li>联想接口<b>不需要登录态</b>，也不做复杂排序，强调输入时的实时补全体验。</li>
+      </ul>
+      <p class="why">注意：代码中 Completion 查询的 size 实际固定为 10（见第五节），入参 size 暂未生效。</p>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">4</span>响应模型 DTO<span class="where">api/dto/*.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">SearchResponse.java / SuggestResponse.java</div>
+      <pre class="code"><span class="k">public record</span> SearchResponse(
+    List&lt;FeedItemResponse&gt; items,   <span class="c">// 结果列表，前端可直接展示</span>
+    String nextAfter,                <span class="c">// 下一页游标（Base64URL）</span>
+    <span class="k">boolean</span> hasMore              <span class="c">// 是否还有更多</span>
+) {}
+
+<span class="k">public record</span> SuggestResponse(
+    List&lt;String&gt; items              <span class="c">// 联想候选标题列表</span>
+) {}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>为什么这样设计</h4>
+      <ul>
+        <li><b>SearchResponse 返回 FeedItemResponse 而不是 ES 原始文档</b>：说明搜索模块除了“检索”还承担“结果页视图装配”职责——把封面、作者、标签、计数、个性化状态一次性组装好。</li>
+        <li><b>nextAfter + hasMore</b>：分页不是页码而是游标，前端拿到 <code>nextAfter</code> 即可“加载更多”。</li>
+        <li><b>SuggestResponse 只返回字符串列表</b>：联想不返回完整内容卡片，只给候选标题。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. 搜索流程 ============ -->
+<section id="search-flow">
+  <h2 class="sec-title">四、关键词搜索完整流程（Service 层逐步拆解） <span class="tag">核心</span></h2>
+  <p class="sec-desc">SearchServiceImpl 是搜索模块最核心的查询实现。整体查询是“召回 → 过滤 → 加权 → 排序”四层结构，下面把 search() 方法按步骤拆开，每步附代码与解释。</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 1060 210" width="1060" height="210" role="img" aria-label="搜索四层流水线">
+      <g>
+        <rect x="30" y="45" width="220" height="96" class="box t-box"/>
+        <text x="140" y="72" text-anchor="middle" class="t">① 召回层</text>
+        <text x="140" y="94" text-anchor="middle" class="t2">multi_match</text>
+        <text x="140" y="112" text-anchor="middle" class="t2">fields = [title^3, body]</text>
+        <text x="140" y="130" text-anchor="middle" class="t2">标题优先，正文不丢</text>
+      </g>
+      <line x1="250" y1="93" x2="292" y2="93" class="arrow"/>
+      <g>
+        <rect x="296" y="45" width="220" height="96" class="box t-box"/>
+        <text x="406" y="72" text-anchor="middle" class="t">② 过滤层</text>
+        <text x="406" y="94" text-anchor="middle" class="t2">status = published</text>
+        <text x="406" y="112" text-anchor="middle" class="t2">tags in (...)（可选）</text>
+        <text x="406" y="130" text-anchor="middle" class="t2">未发布/已删除不可见</text>
+      </g>
+      <line x1="516" y1="93" x2="558" y2="93" class="arrow"/>
+      <g>
+        <rect x="562" y="45" width="220" height="96" class="box t-box"/>
+        <text x="672" y="72" text-anchor="middle" class="t">③ 加权层</text>
+        <text x="672" y="94" text-anchor="middle" class="t2">function_score (sum)</text>
+        <text x="672" y="112" text-anchor="middle" class="t2">like_count log1p × 2.0</text>
+        <text x="672" y="130" text-anchor="middle" class="t2">view_count log1p × 1.0</text>
+      </g>
+      <line x1="782" y1="93" x2="824" y2="93" class="arrow"/>
+      <g>
+        <rect x="828" y="45" width="202" height="96" class="box t-box"/>
+        <text x="929" y="72" text-anchor="middle" class="t">④ 排序层</text>
+        <text x="929" y="94" text-anchor="middle" class="t2">_score → publish_time</text>
+        <text x="929" y="112" text-anchor="middle" class="t2">→ like_count → view_count</text>
+        <text x="929" y="130" text-anchor="middle" class="t2">→ content_id（均倒序）</text>
+      </g>
+      <text x="530" y="185" text-anchor="middle" class="lbl">高亮 title / body → 拼 snippet → 组装 FeedItemResponse → 编码 nextAfter</text>
+    </svg>
+    <div class="cap">图 2：搜索查询四层流水线（对应 SearchServiceImpl.search 的构造顺序）</div>
+  </div>
+
+  <div class="step-title"><span class="sn">1</span>方法签名与参数解析<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">search() 开头：解析 tags 与 after</div>
+      <pre class="code"><span class="k">public</span> SearchResponse search(
+    String q, <span class="k">int</span> size, String tagsCsv, String after,
+    Long currentUserIdNullable) {
+
+    List&lt;String&gt; tags = parseCsv(tagsCsv);
+    List&lt;FieldValue&gt; afterValues = parseAfter(after);
+
+    <span class="c">// ……后续：构造排序、查询、遍历结果……</span>
+}</pre>
+      <pre class="code" style="border-top:none"><span class="c">// parseCsv："a,b,, c" → [a, b, c]；空返回 null（项目原始写法）</span>
+<span class="k">private</span> List&lt;String&gt; parseCsv(String csv) {
+    <span class="k">if</span> (csv == <span class="k">null</span> || csv.isBlank()) <span class="k">return</span> <span class="k">null</span>;
+    String[] parts = csv.split(<span class="s">","</span>);
+    List&lt;String&gt; out = <span class="k">new</span> ArrayList&lt;&gt;();
+    <span class="k">for</span> (String p : parts) {
+        String t = p.trim();
+        <span class="k">if</span> (!t.isEmpty()) out.add(t);
+    }
+    <span class="k">return</span> out;
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>tagsCsv</b> 是逗号分隔串，<code>parseCsv</code> 拆成列表；为空返回 null，表示“不过滤”。</li>
+        <li><b>after</b> 是 Base64URL 游标，<code>parseAfter</code> 解码还原成 ES 的 <code>search_after</code> 排序值数组；解析失败返回 null（放弃游标，从头查）。</li>
+        <li><b>currentUserIdNullable</b>：可空用户 ID——Controller 传入，登录才非空。</li>
+      </ul>
+      <p class="why">参数解析与业务查询分离，让后续构造查询的代码保持清晰。</p>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>构造五维复合排序<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">sorts 列表</div>
+      <pre class="code">List&lt;SortOptions&gt; sorts = <span class="k">new</span> ArrayList&lt;&gt;();
+sorts.add(SortOptions.of(s -&gt; s.score(o -&gt; o.order(SortOrder.Desc))));                        <span class="c">// 1. _score</span>
+sorts.add(SortOptions.of(s -&gt; s.field(f -&gt; f.field(<span class="s">"publish_time"</span>).order(SortOrder.Desc)))); <span class="c">// 2. 发布时间</span>
+sorts.add(SortOptions.of(s -&gt; s.field(f -&gt; f.field(<span class="s">"like_count"</span>).order(SortOrder.Desc))));  <span class="c">// 3. 点赞数</span>
+sorts.add(SortOptions.of(s -&gt; s.field(f -&gt; f.field(<span class="s">"view_count"</span>).order(SortOrder.Desc))));  <span class="c">// 4. 浏览数</span>
+sorts.add(SortOptions.of(s -&gt; s.field(f -&gt; f.field(<span class="s">"content_id"</span>).order(SortOrder.Desc))));  <span class="c">// 5. 内容 ID</span></pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>排序优先级：<b>相关度 → 时间 → 点赞 → 浏览 → ID</b>，全部倒序。</li>
+        <li>前四维都可能出现<b>完全相同</b>的值，最后追加 <code>content_id</code> 保证排序结果<b>全序唯一</b>。</li>
+        <li>全序唯一是 <code>search_after</code> 游标分页的前提——否则翻页时会出现跳过/重复。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">3</span>构造查询：召回 + 过滤 + 加权 + 高亮 + 游标<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">es.search(...) 查询构造（完整）</div>
+      <pre class="code">resp = es.search(s -&gt; {
+    <span class="k">var</span> b = s.index(INDEX)
+        .size(size)
+        .query(qb -&gt; qb.functionScore(fs -&gt; fs
+            .query(qb2 -&gt; qb2.bool(bq -&gt; {
+                <span class="c">// ① 召回：multi_match，标题权重 3，正文权重 1</span>
+                bq.must(m -&gt; m.multiMatch(
+                    mm -&gt; mm.query(q).fields(<span class="s">"title^3"</span>, <span class="s">"body"</span>)));
+                <span class="c">// ② 过滤：只保留已发布</span>
+                bq.filter(f -&gt; f.term(t -&gt; t.field(<span class="s">"status"</span>)
+                    .value(v -&gt; v.stringValue(<span class="s">"published"</span>))));
+                <span class="c">// ② 过滤：可选标签过滤</span>
+                <span class="k">if</span> (tags != <span class="k">null</span> &amp;&amp; !tags.isEmpty()) {
+                    bq.filter(f -&gt; f.terms(t -&gt; t.field(<span class="s">"tags"</span>)
+                        .terms(tv -&gt; tv.value(tags.stream()
+                            .map(FieldValue::of).toList()))));
+                }
+                <span class="k">return</span> bq;
+            }))
+            <span class="c">// ③ 加权：点赞 log1p × 2.0</span>
+            .functions(fn -&gt; fn.fieldValueFactor(fvf -&gt; fvf
+                .field(<span class="s">"like_count"</span>)
+                .modifier(FieldValueFactorModifier.Log1p).weight(<span class="n">2.0</span>)))
+            <span class="c">// ③ 加权：浏览 log1p × 1.0</span>
+            .functions(fn -&gt; fn.fieldValueFactor(fvf -&gt; fvf
+                .field(<span class="s">"view_count"</span>)
+                .modifier(FieldValueFactorModifier.Log1p).weight(<span class="n">1.0</span>)))
+            .boostMode(FunctionBoostMode.Sum))
+        <span class="c">// 高亮 title / body，供拼 snippet</span>
+        .highlight(h -&gt; h
+            .fields(<span class="k">new</span> NamedValue&lt;&gt;(<span class="s">"title"</span>,
+                <span class="k">new</span> HighlightField.Builder().build()))
+            .fields(<span class="k">new</span> NamedValue&lt;&gt;(<span class="s">"body"</span>,
+                <span class="k">new</span> HighlightField.Builder().build())))
+        .sort(sorts);
+    <span class="c">// ④ 游标续页</span>
+    <span class="k">if</span> (afterValues != <span class="k">null</span> &amp;&amp; !afterValues.isEmpty()) {
+        b = b.searchAfter(afterValues);
+    }
+    <span class="k">return</span> b;
+}, (Class&lt;Map&lt;String,Object&gt;&gt;) (Class&lt;?&gt;) Map.class);</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>① 召回（multi_match）</b>：<code>title^3</code> 表示标题字段权重 3 倍，body 权重 1。标题命中的内容排在正文命中的前面，但正文仍参与召回，不会漏掉“标题不明显、正文才含关键字”的内容。</li>
+        <li><b>② 过滤（bool.filter）</b>：固定 <code>status=published</code> 保证草稿/已删内容不可见；可选 <code>tags</code> terms 过滤缩窄范围。filter 子句<b>不参与打分</b>，只做硬性筛选。</li>
+        <li><b>③ 加权（function_score）</b>：<code>like_count</code> 权重 2.0、<code>view_count</code> 权重 1.0，均用 <code>log1p</code> 平滑——互动高加分但不会大数碾压；<code>boostMode=Sum</code> 表示把相关性得分与业务分相加。</li>
+        <li><b>高亮</b>：对 title/body 请求高亮片段，命中词会被 <code>&lt;em&gt;</code> 包裹，供摘要拼接。</li>
+        <li><b>④ searchAfter</b>：携带游标时从“上页最后一条之后”继续读取。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">4</span>遍历命中结果：高亮摘要 snippet<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">buildSnippet()：高亮片段合并</div>
+      <pre class="code"><span class="k">private</span> String buildSnippet(Hit&lt;Map&lt;String,Object&gt;&gt; hit) {
+    StringBuilder sb = <span class="k">new</span> StringBuilder();
+    <span class="k">if</span> (hit.highlight() != <span class="k">null</span>) {
+        List&lt;String&gt; ht = hit.highlight().get(<span class="s">"title"</span>); <span class="c">// 标题高亮在前</span>
+        <span class="k">if</span> (ht != <span class="k">null</span> &amp;&amp; !ht.isEmpty())
+            sb.append(String.join(<span class="s">" "</span>, ht));
+        List&lt;String&gt; hb = hit.highlight().get(<span class="s">"body"</span>);  <span class="c">// 正文片段在后</span>
+        <span class="k">if</span> (hb != <span class="k">null</span> &amp;&amp; !hb.isEmpty()) {
+            <span class="k">if</span> (!sb.isEmpty()) sb.append(<span class="s">" "</span>);
+            sb.append(String.join(<span class="s">" "</span>, hb));
+        }
+    }
+    <span class="k">return</span> sb.isEmpty() ? <span class="k">null</span> : sb.toString();
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>把 ES 返回的 title / body 高亮片段按“标题在前、正文在后”拼接成摘要。</li>
+        <li>返回 null 表示没有高亮命中，调用方会<b>回退到文档原始 description</b>。</li>
+        <li>效果：用户一眼看到“命中的上下文”，比直接返回原描述更贴近搜索结果页体验。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">5</span>结果组装：FeedItemResponse + 个性化状态<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">遍历 hits 组装 items</div>
+      <pre class="code"><span class="k">for</span> (Hit&lt;Map&lt;String,Object&gt;&gt; hit : hits) {
+    Map&lt;String,Object&gt; source = hit.source();
+    <span class="k">if</span> (source == <span class="k">null</span>) <span class="k">continue</span>;
+
+    String id = asString(source.get(<span class="s">"content_id"</span>));
+    String title = asString(source.get(<span class="s">"title"</span>));
+    String descriptionFromDoc = asString(source.get(<span class="s">"description"</span>));
+    String snippet = buildSnippet(hit);   <span class="c">// 高亮摘要（可为 null）</span>
+    String description = (snippet != <span class="k">null</span> &amp;&amp; !snippet.isBlank())
+        ? snippet : descriptionFromDoc;   <span class="c">// 回退原始描述</span>
+
+    List&lt;String&gt; tagList = asStringList(source.get(<span class="s">"tags"</span>));
+    List&lt;String&gt; imgs = asStringList(source.get(<span class="s">"img_urls"</span>));
+    String cover = imgs.isEmpty() ? <span class="k">null</span> : imgs.getFirst();
+    <span class="c">// 作者信息、计数（字段类型安全转换）……</span>
+
+    <span class="c">// 登录态下实时查“是否点赞/收藏”（Redis 位图）</span>
+    Boolean liked = currentUserIdNullable != <span class="k">null</span>
+        &amp;&amp; counterService.isLiked(<span class="s">"knowpost"</span>, id, currentUserIdNullable);
+    Boolean faved = currentUserIdNullable != <span class="k">null</span>
+        &amp;&amp; counterService.isFaved(<span class="s">"knowpost"</span>, id, currentUserIdNullable);
+
+    items.add(<span class="k">new</span> FeedItemResponse(id, title, description, cover,
+        tagList, authorAvatar, authorNickname, tagJson,
+        likeCount, favoriteCount, liked, faved, <span class="k">null</span>));
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>每条命中先做<b>类型安全转换</b>（<code>asString / asLong / asStringList</code>），避免 ES 返回类型（Long/Integer/List/JSON 字符串）不一致导致 NPE。</li>
+        <li>封面取 <code>img_urls</code> 首图；没有则返回 null。</li>
+        <li><b>liked / faved</b>：仅在登录态下调用 CounterService 实时查询（Redis 位图判断），未登录返回 null（前端可隐藏点赞状态）。</li>
+        <li>最终返回<b>首页 Feed 同款模型</b> FeedItemResponse——搜索页与首页展示结构统一。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">6</span>生成 nextAfter 与 hasMore<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">游标编码 + 是否有更多</div>
+      <pre class="code">String nextAfter = <span class="k">null</span>;
+<span class="k">boolean</span> hasMore = items.size() &gt;= size;   <span class="c">// 启发式：满页视为还有更多</span>
+
+<span class="k">if</span> (!hits.isEmpty()) {
+    List&lt;FieldValue&gt; sv = hits.getLast().sort();   <span class="c">// 最后一条的排序值</span>
+    <span class="k">if</span> (sv != <span class="k">null</span> &amp;&amp; !sv.isEmpty()) {
+        List&lt;String&gt; parts = sv.stream()
+            .map(<span class="k">this</span>::fieldValueToString).toList();
+        <span class="c">// 逗号拼接 + Base64URL（无 padding）</span>
+        nextAfter = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(String.join(<span class="s">","</span>, parts).getBytes());
+    }
+}
+<span class="k">return new</span> SearchResponse(items, nextAfter, hasMore);</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>nextAfter</b>：取本页最后一条 hit 的 <code>sort</code> 值数组（如 <code>[0.0355, 1776268889000, 0, 0, 3027…]</code>），转字符串逗号拼接，再做 Base64URL 编码返回。</li>
+        <li><b>hasMore</b>：<code>items.size() &gt;= size</code> 是启发式判断——恰好满页时可能返回 true，即使已无更多（客户端多请求一次得到空列表，不报错但不精确）。</li>
+        <li><b>Base64URL</b>（<code>+</code>/<code>/</code> 换成 <code>-</code>/<code>_</code>，去掉 <code>=</code>）保证游标可直接放进 URL 查询串。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5. 联想建议 ============ -->
+<section id="suggest">
+  <h2 class="sec-title">五、联想建议：Completion Suggester 逐步解析 <span class="tag">前缀补全</span></h2>
+  <p class="sec-desc">联想建议根据用户输入前缀，从索引的 <code>title_suggest</code>（completion 类型）字段快速返回候选标题。</p>
+
+  <div class="step-title"><span class="sn">1</span>构造 Completion 查询<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">suggest() 查询构造</div>
+      <pre class="code">resp = es.search(s -&gt; s.index(INDEX)
+    .suggest(sug -&gt; sug.suggesters(<span class="s">"title_suggest"</span>,
+        sc -&gt; sc.prefix(prefix).completion(c -&gt; c
+            .field(<span class="s">"title_suggest"</span>).size(<span class="n">10</span>)))),
+    (Class&lt;Map&lt;String,Object&gt;&gt;) (Class&lt;?&gt;) Map.class);</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>使用 ES 的 <b>Completion Suggester</b>：专为前缀联想优化，底层是 FST（有限状态转换器），内存紧凑、延迟低。</li>
+        <li>查询名称 <code>title_suggest</code> 同时是索引字段名；<code>prefix(prefix)</code> 表示按输入前缀匹配。</li>
+        <li>代码中 <code>.size(10)</code> 固定，入参 size 未生效（见第十一节观察点）。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>解析建议结果<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">suggest() 结果解析</div>
+      <pre class="code">List&lt;String&gt; items = <span class="k">new</span> ArrayList&lt;&gt;();
+<span class="k">var</span> suggest = resp.suggest();
+List&lt;Suggestion&lt;Map&lt;String,Object&gt;&gt;&gt; entry =
+    suggest == <span class="k">null</span> ? <span class="k">null</span> : suggest.get(<span class="s">"title_suggest"</span>);
+<span class="k">if</span> (entry != <span class="k">null</span>) {
+    <span class="k">for</span> (<span class="k">var</span> e : entry) {
+        <span class="k">var</span> cmp = e.completion();          <span class="c">// Completion 专属结果体</span>
+        <span class="k">if</span> (cmp != <span class="k">null</span> &amp;&amp; cmp.options() != <span class="k">null</span>) {
+            <span class="k">for</span> (<span class="k">var</span> o : cmp.options()) {
+                String text = o.text();               <span class="c">// 候选文本</span>
+                <span class="k">if</span> (text != <span class="k">null</span> &amp;&amp; !text.isBlank())
+                    items.add(text);
+            }
+        }
+    }
+}
+<span class="k">return new</span> SuggestResponse(items);</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>响应结构：<code>suggest.title_suggest</code> → 每个 entry 的 <code>completion.options[]</code> 存放候选文本。</li>
+        <li>逐个取出候选 <code>text</code>，过滤空白后收集成列表。</li>
+        <li>联想接口特点：<b>不走复杂排序、不返回完整内容卡片</b>，只给候选标题，适合搜索框下拉实时补全。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. 游标分页 ============ -->
+<section id="cursor">
+  <h2 class="sec-title">六、游标分页：search_after + Base64URL 逐步解析 <span class="tag">深分页</span></h2>
+  <p class="sec-desc">普通 <code>offset + limit</code> 在搜索结果动态变化时会跳过/重复，且深分页成本高。模块把“最后一条的排序状态”编码成游标交给前端。</p>
+
+  <div class="step-title"><span class="sn">1</span>游标编码（服务端返回）<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">fieldValueToString + Base64URL</div>
+      <pre class="code"><span class="c">// FieldValue → 字符串（double/long/string/bool 安全转换）</span>
+<span class="k">private</span> String fieldValueToString(FieldValue fv) {
+    <span class="k">if</span> (fv.isDouble())  <span class="k">return</span> String.valueOf(fv.doubleValue());
+    <span class="k">if</span> (fv.isLong())    <span class="k">return</span> String.valueOf(fv.longValue());
+    <span class="k">if</span> (fv.isString())  <span class="k">return</span> fv.stringValue();
+    <span class="k">if</span> (fv.isBoolean()) <span class="k">return</span> String.valueOf(fv.booleanValue());
+    <span class="k">return</span> String.valueOf(fv._get());
+}
+
+<span class="c">// 逗号拼接 → Base64URL 无 padding 编码</span>
+nextAfter = Base64.getUrlEncoder().withoutPadding()
+    .encodeToString(String.join(<span class="s">","</span>, parts).getBytes());</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>ES 的 <code>hit.sort()</code> 返回 <code>FieldValue</code> 数组，顺序与查询排序严格一致。</li>
+        <li>先转字符串、逗号拼接，再 Base64URL 编码成 URL 安全的游标。</li>
+        <li>示例：<code>0.03554359,1776268889000,0,0,302715038223962112</code> → <code>MC4wMzU1NDM1OSwxNzc2MjY4ODg5MDAwLDAsMCwzMDI3MTUwMzgyMjM5NjIxMTI</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>游标解码（服务端接收）<span class="where">SearchServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">parseAfter()</div>
+      <pre class="code"><span class="k">private</span> List&lt;FieldValue&gt; parseAfter(String after) {
+    <span class="k">if</span> (after == <span class="k">null</span> || after.isBlank()) <span class="k">return</span> <span class="k">null</span>;
+    <span class="k">try</span> {
+        <span class="k">byte</span>[] decodeBytes = Base64.getUrlDecoder().decode(after);
+        String decode = <span class="k">new</span> String(decodeBytes);
+        String[] parts = decode.split(<span class="s">","</span>);
+        List&lt;FieldValue&gt; fieldValues = <span class="k">new</span> ArrayList&lt;&gt;(parts.length);
+        <span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; parts.length; i++) {
+            <span class="k">if</span> (i == <span class="n">0</span>) {
+                <span class="c">// 首位 _score 是 double</span>
+                fieldValues.add(FieldValue.of(Double.parseDouble(parts[i])));
+            } <span class="k">else</span> {
+                <span class="c">// 其余 publish_time/like/view/content_id 是 long</span>
+                fieldValues.add(FieldValue.of(Long.parseLong(parts[i])));
+            }
+        }
+        <span class="k">return</span> fieldValues;
+    } <span class="k">catch</span> (Exception e) {
+        <span class="k">return</span> <span class="k">null</span>;   <span class="c">// 解析失败 → 放弃游标从头查</span>
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>Base64URL 解码 → 逗号拆分 → 按类型还原：<b>第 0 位是 double（_score）</b>，其余是 long（时间戳/计数/ID）。</li>
+        <li>还原出的 <code>FieldValue</code> 列表直接传给 <code>searchAfter(...)</code>。</li>
+        <li>任何异常（非法 Base64、数字转换失败）统一返回 null，请求退化为“查第一页”，保证接口健壮。</li>
+      </ul>
+      <p class="why">本质：把 ES 内部排序状态变成前后端可传递的游标，结果持续翻页不重不漏，避免深分页的性能与一致性问题。</p>
+    </div>
+  </div>
+
+  <div class="fig">
+    <svg viewBox="0 0 1060 300" width="1060" height="300" role="img" aria-label="游标分页流程">
+      <g>
+        <rect x="30" y="30" width="300" height="76" class="box t-box"/>
+        <text x="180" y="56" text-anchor="middle" class="t">查询第 1 页</text>
+        <text x="180" y="76" text-anchor="middle" class="t2">size=20，返回 hit.sort 数组</text>
+        <text x="180" y="94" text-anchor="middle" class="t2">[0.0355, 1776268889000, 0, 0, 3027150…]</text>
+      </g>
+      <line x1="330" y1="68" x2="385" y2="68" class="arrow"/>
+      <g>
+        <rect x="390" y="30" width="280" height="76" class="box o-box"/>
+        <text x="530" y="56" text-anchor="middle" class="t">编码 nextAfter</text>
+        <text x="530" y="76" text-anchor="middle" class="t2">逗号拼接 + Base64URL</text>
+        <text x="530" y="94" text-anchor="middle" class="t2">MC4wMzU1NDM1OSwxNzc2…</text>
+      </g>
+      <line x1="670" y1="68" x2="725" y2="68" class="arrow"/>
+      <g>
+        <rect x="730" y="30" width="300" height="76" class="box t-box"/>
+        <text x="880" y="56" text-anchor="middle" class="t">查询第 2 页</text>
+        <text x="880" y="76" text-anchor="middle" class="t2">Base64URL 解码 → FieldValue 列表</text>
+        <text x="880" y="94" text-anchor="middle" class="t2">searchAfter([…])</text>
+      </g>
+
+      <text x="530" y="150" text-anchor="middle" class="t" style="fill:var(--amber)">after 解码后的 5 个排序值</text>
+      <g>
+        <rect x="90" y="170" width="880" height="100" class="box" style="fill:#0d1830;stroke:#243550"/>
+        <text x="110" y="198" class="t2">1. _score = 0.03554359</text>
+        <text x="110" y="220" class="t2">2. publish_time = 1776268889000</text>
+        <text x="110" y="242" class="t2">3. like_count = 0 &nbsp; 4. view_count = 0 &nbsp; 5. content_id = 302715038223962112</text>
+        <text x="110" y="262" class="t2" style="fill:var(--muted)">语义：从这条记录“之后”继续向后读取，保证结果不重不漏</text>
+      </g>
+    </svg>
+    <div class="cap">图 3：search_after 游标分页（解析顺序与复合排序严格一致）</div>
+  </div>
+</section>
+
+<!-- ============ 7. 索引生命周期 ============ -->
+<section id="lifecycle">
+  <h2 class="sec-title">七、索引生命周期：初始化 → 回灌 → 增量写入 <span class="tag">从无到有 + 持续同步</span></h2>
+  <p class="sec-desc">索引写入由 SearchIndexInitializer（建结构）、SearchIndexService（写文档 / 回灌）承担，下面逐步看代码。</p>
+
+  <div class="step-title"><span class="sn">1</span>启动时创建索引与 Mapping<span class="where">SearchIndexInitializer.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">ensureIndex()：@PostConstruct 幂等建索引</div>
+      <pre class="code"><span class="k">@PostConstruct</span>
+<span class="k">void</span> ensureIndex() {
+    <span class="k">try</span> {
+        <span class="k">boolean</span> exists = es.indices()
+            .exists(e -&gt; e.index(INDEX)).value();
+        <span class="k">if</span> (exists) <span class="k">return</span>;   <span class="c">// 已存在 → 幂等跳过</span>
+
+        <span class="c">// 以下 Mapping 为示意（…表示省略），完整 18 个字段见解释</span>
+        es.indices().create(c -&gt; c.index(INDEX).mappings(m -&gt; m
+            <span class="c">// 内容基础字段</span>
+            .properties(<span class="s">"content_id"</span>, Property.of(p -&gt; p.long_(...)))
+            .properties(<span class="s">"content_type"</span>, Property.of(p -&gt; p.keyword(...)))
+            .properties(<span class="s">"title"</span>, Property.of(p -&gt; p.text(
+                TextProperty.of(b -&gt; b.analyzer(<span class="s">"ik_max_word"</span>)
+                                  .searchAnalyzer(<span class="s">"ik_smart"</span>)))))
+            .properties(<span class="s">"body"</span>, Property.of(p -&gt; p.text(
+                TextProperty.of(b -&gt; b.analyzer(<span class="s">"ik_max_word"</span>)))))
+            .properties(<span class="s">"description"</span>, Property.of(p -&gt; p.text(...)))
+            <span class="c">// 标签精确过滤（keyword）</span>
+            .properties(<span class="s">"tags"</span>, Property.of(p -&gt; p.keyword(...)))
+            <span class="c">// 作者信息</span>
+            .properties(<span class="s">"author_id"</span>, Property.of(p -&gt; p.long_(...)))
+            .properties(<span class="s">"author_avatar"</span>, Property.of(p -&gt; p.keyword(...)))
+            .properties(<span class="s">"author_nickname"</span>, Property.of(p -&gt; p.keyword(...)))
+            .properties(<span class="s">"author_tag_json"</span>, Property.of(p -&gt; p.keyword(...)))
+            <span class="c">// 互动计数 / 状态 / 图片 / 置顶</span>
+            .properties(<span class="s">"publish_time"</span>, Property.of(p -&gt; p.date(...)))
+            .properties(<span class="s">"like_count"</span>, Property.of(p -&gt; p.integer(...)))
+            .properties(<span class="s">"favorite_count"</span>, Property.of(p -&gt; p.integer(...)))
+            .properties(<span class="s">"view_count"</span>, Property.of(p -&gt; p.integer(...)))
+            .properties(<span class="s">"status"</span>, Property.of(p -&gt; p.keyword(...)))
+            .properties(<span class="s">"img_urls"</span>, Property.of(p -&gt; p.keyword(...)))
+            .properties(<span class="s">"is_top"</span>, Property.of(p -&gt; p.keyword(...)))
+            <span class="c">// 联想补全专用字段</span>
+            .properties(<span class="s">"title_suggest"</span>,
+                Property.of(p -&gt; p.completion(...)))));
+    } <span class="k">catch</span> (IOException e) {
+        <span class="c">// 忽略异常保证启动；索引可能由后续写入动态创建，但 Mapping 不完整</span>
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>@PostConstruct</b>：应用启动时执行，先 <code>exists</code> 幂等检查，不存在才创建。</li>
+        <li><b>title</b>：写入用 <code>ik_max_word</code>（最细切分），检索用 <code>ik_smart</code>（智能切分）——兼顾召回与精度。</li>
+        <li><b>tags / author_* / status</b> 用 keyword：只做精确匹配/过滤，不做分词。</li>
+        <li><b>title_suggest</b> 用 completion：专为前缀联想优化，与全文检索字段分离。</li>
+        <li><b>依赖 analysis-ik 插件</b>：ES 集群需安装 IK 中文分词插件，否则创建 Mapping 会失败。</li>
+        <li>异常被静默吞掉：启动不会挂，但索引可能缺失/不完整（见第十一节）。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>历史数据回灌 ensureBackfill()<span class="where">SearchIndexService.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">索引为空 → 分页回灌</div>
+      <pre class="code"><span class="k">@PostConstruct</span>
+<span class="k">public void</span> ensureBackfill() {
+    <span class="k">try</span> {
+        <span class="k">long</span> cnt = es.count(c -&gt; c.index(INDEX)).count();
+        <span class="k">if</span> (cnt &gt; <span class="n">0</span>) <span class="k">return</span>;   <span class="c">// 已有数据 → 跳过</span>
+
+        <span class="k">int</span> limit = <span class="n">500</span>, offset = <span class="n">0</span>;
+        <span class="k">while</span> (<span class="k">true</span>) {
+            List&lt;KnowPostFeedRow&gt; rows =
+                knowPostMapper.listFeedPublic(limit, offset); <span class="c">// 分页读公开内容</span>
+            <span class="k">if</span> (rows == <span class="k">null</span> || rows.isEmpty()) <span class="k">break</span>;
+            <span class="k">for</span> (KnowPostFeedRow r : rows)
+                upsertKnowPost(r.getId());
+            offset += rows.size();
+        }
+        log.info(<span class="s">"Search index backfill completed: {} documents"</span>,
+            es.count(c -&gt; c.index(INDEX)).count());
+    } <span class="k">catch</span> (Exception e) {
+        log.warn(<span class="s">"Search index backfill skipped: {}"</span>, e.getMessage());
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>只回灌一次</b>：先 count，索引非空直接返回——目标不是全量重建，而是首次初始化补齐。</li>
+        <li><b>分页策略</b>：limit=500、offset 递增，避免一次性加载全表；SQL 只查 <code>status=published AND visible=public</code> 的公开内容。</li>
+        <li>每条调用 <code>upsertKnowPost(id)</code>，与增量写入复用同一方法，保证写入逻辑唯一。</li>
+        <li>异常兜底：回灌失败只 warn，不影响应用启动。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">3</span>文档写入 upsertKnowPost()<span class="where">SearchIndexService.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">组装文档 + 正文抓取 + 计数 + wait_for 写入</div>
+      <pre class="code"><span class="k">public void</span> upsertKnowPost(<span class="k">long</span> id) {
+    <span class="k">try</span> {
+        KnowPostDetailRow row = knowPostMapper.findDetailById(id);
+        <span class="k">if</span> (row == <span class="k">null</span>) { log.warn(<span class="s">"post {} not found"</span>, id); <span class="k">return</span>; }
+
+        Map&lt;String,Object&gt; doc = <span class="k">new</span> HashMap&lt;&gt;();
+        doc.put(<span class="s">"content_id"</span>, row.getId());
+        doc.put(<span class="s">"content_type"</span>, row.getType());
+        doc.put(<span class="s">"title"</span>, row.getTitle());
+        doc.put(<span class="s">"description"</span>, row.getDescription());
+        doc.put(<span class="s">"author_id"</span>, row.getCreatorId());
+        doc.put(<span class="s">"author_avatar"</span>, row.getAuthorAvatar());
+        doc.put(<span class="s">"author_nickname"</span>, row.getAuthorNickname());
+        doc.put(<span class="s">"author_tag_json"</span>, row.getAuthorTagJson());
+        <span class="k">if</span> (row.getPublishTime() != <span class="k">null</span>)
+            doc.put(<span class="s">"publish_time"</span>, row.getPublishTime().toEpochMilli());
+        doc.put(<span class="s">"status"</span>, row.getStatus());
+        doc.put(<span class="s">"tags"</span>, parseStringArray(row.getTags()));
+        doc.put(<span class="s">"img_urls"</span>, parseStringArray(row.getImgUrls()));
+        <span class="k">if</span> (row.getIsTop() != <span class="k">null</span>) doc.put(<span class="s">"is_top"</span>, row.getIsTop());
+
+        <span class="c">// 正文优先抓 contentUrl，失败回退描述</span>
+        String body = fetchContentSafe(row.getContentUrl());
+        <span class="k">if</span> (body == <span class="k">null</span> || body.isBlank())
+            body = row.getDescription();
+        <span class="k">if</span> (body != <span class="k">null</span>) doc.put(<span class="s">"body"</span>, truncate(body, <span class="n">4000</span>));
+
+        <span class="c">// 计数实时读 CounterService（Redis）</span>
+        Map&lt;String,Long&gt; counts = counterService.getCounts(
+            <span class="s">"knowpost"</span>, String.valueOf(id), List.of(<span class="s">"like"</span>, <span class="s">"fav"</span>));
+        doc.put(<span class="s">"like_count"</span>, counts.getOrDefault(<span class="s">"like"</span>, <span class="n">0L</span>));
+        doc.put(<span class="s">"favorite_count"</span>, counts.getOrDefault(<span class="s">"fav"</span>, <span class="n">0L</span>));
+        doc.put(<span class="s">"view_count"</span>, <span class="n">0L</span>);   <span class="c">// 浏览计数暂未接入</span>
+
+        <span class="k">if</span> (row.getTitle() != <span class="k">null</span> &amp;&amp; !row.getTitle().isBlank())
+            doc.put(<span class="s">"title_suggest"</span>, row.getTitle());
+
+        <span class="c">// 同一文档 ID 覆盖写 + wait_for 刷新</span>
+        IndexRequest&lt;Map&lt;String,Object&gt;&gt; req = IndexRequest.of(b -&gt; b
+            .index(INDEX).id(String.valueOf(id))
+            .document(doc).refresh(Refresh.WaitFor));
+        es.index(req);
+    } <span class="k">catch</span> (Exception e) {
+        log.error(<span class="s">"Index upsert failed for post {}: {}"</span>, id, e.getMessage());
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>文档 ID = 内容 ID</b>：覆盖写同一 ID 天然幂等——重复消费、重复写入都不会产生重复文档。</li>
+        <li><b>正文抓取</b>：先访问 <code>contentUrl</code> 拉正文（正文存 OSS），截断 4000 字符写入 body；抓不到就回退 description。这让搜索能命中正文关键字。</li>
+        <li><b>计数</b>：点赞/收藏数实时读 CounterService（Redis 权威数据），写入 ES 供排序加权。</li>
+        <li><b>refresh=wait_for</b>：写入完成后立刻可搜，实现“发布即搜”。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">4</span>正文抓取的字符集兼容<span class="where">SearchIndexService.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">fetchContentSafe() + pickCharset()</div>
+      <pre class="code"><span class="k">private</span> String fetchContentSafe(String url) {
+    <span class="k">if</span> (url == <span class="k">null</span> || url.isBlank()) <span class="k">return</span> <span class="k">null</span>;
+    <span class="k">try</span> {
+        ResponseEntity&lt;<span class="k">byte</span>[]&gt; resp = http.exchange(url,
+            HttpMethod.GET, <span class="k">new</span> HttpEntity&lt;&gt;(headers), <span class="k">byte</span>[].class);
+        <span class="k">byte</span>[] bytes = resp.getBody();
+        <span class="k">if</span> (bytes == <span class="k">null</span> || bytes.length == <span class="n">0</span>) <span class="k">return</span> <span class="k">null</span>;
+
+        Charset headerCharset = resp.getHeaders().getContentType() != <span class="k">null</span>
+            ? resp.getHeaders().getContentType().getCharset() : <span class="k">null</span>;
+        Charset metaCharset = sniffHtmlCharset(bytes); <span class="c">// &lt;meta charset&gt;</span>
+        Charset charset = pickCharset(bytes, headerCharset, metaCharset);
+        <span class="k">return new</span> String(bytes, charset);
+    } <span class="k">catch</span> (Exception e) { <span class="k">return</span> <span class="k">null</span>; }
+}
+
+<span class="k">private</span> Charset pickCharset(<span class="k">byte</span>[] bytes, Charset header, Charset meta) {
+    <span class="k">if</span> (meta != <span class="k">null</span>) <span class="k">return</span> meta;   <span class="c">// meta 优先级最高</span>
+    <span class="k">if</span> (header == <span class="k">null</span>) {
+        <span class="c">// 都没有 → 比较 UTF-8 / GB18030 解码的替换字符数</span>
+        <span class="k">return</span> rep(UTF_8) &lt;= rep(GB18030) ? UTF_8 : GB18030;
+    }
+    <span class="k">if</span> (isLikelyWrongCharsetHeader(header)) {
+        <span class="c">// ISO-8859-1 / ASCII 头不可信 → 三种解码取替换字符最少者</span>
+        <span class="k">return</span> bestOf(UTF_8, GB18030, header);
+    }
+    <span class="k">return</span> header;
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>正文抓取经常遇到中文乱码问题，代码综合三处信息判断编码：<b>HTTP 响应头 charset → HTML &lt;meta charset&gt; → 实际解码质量</b>。</li>
+        <li><b>替换字符计数</b>：用某字符集解码后，<code>�</code>（U+FFFD）越少说明越可能是正确编码。</li>
+        <li>ISO-8859-1 / US-ASCII 头常是“未声明编码”的默认值，不可信，需要与实际解码比较。</li>
+        <li>这是模块里一个细节但实用的实现点：避免正文被抓成乱码而影响搜索质量。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">5</span>软删除 softDeleteKnowPost()<span class="where">SearchIndexService.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">覆盖写 status=deleted</div>
+      <pre class="code"><span class="k">public void</span> softDeleteKnowPost(<span class="k">long</span> id) {
+    <span class="k">try</span> {
+        Map&lt;String,Object&gt; doc = <span class="k">new</span> HashMap&lt;&gt;();
+        doc.put(<span class="s">"content_id"</span>, id);
+        doc.put(<span class="s">"status"</span>, <span class="s">"deleted"</span>);   <span class="c">// 只标记，不物理删除</span>
+        IndexRequest&lt;Map&lt;String,Object&gt;&gt; req = IndexRequest.of(b -&gt; b
+            .index(INDEX).id(String.valueOf(id))
+            .document(doc).refresh(Refresh.WaitFor));
+        es.index(req);   <span class="c">// 同一文档 ID 覆盖写</span>
+    } <span class="k">catch</span> (Exception e) {
+        log.error(<span class="s">"Index soft delete failed for post {}: {}"</span>, id, e.getMessage());
+    }
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li>删除不调用 <code>delete</code> API，而是把同一文档 ID 覆盖写成 <code>{content_id, status: "deleted"}</code>。</li>
+        <li>查询端固定过滤 <code>status=published</code>，已删内容即不再被搜到。</li>
+        <li><b>好处</b>：写法简单；覆盖写同一 ID 天然幂等；避免删除与重建流程的边界问题。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8. Outbox 增量同步 ============ -->
+<section id="outbox">
+  <h2 class="sec-title">八、Outbox 增量同步：业务事务 → binlog → Kafka → 索引 <span class="tag">最终一致</span></h2>
+  <p class="sec-desc">搜索模块不直接监听发帖表，而是复用项目已有的 Transactional Outbox 链路。业务变更与 outbox 事件在同一事务写入，Canal 订阅 binlog 转投 Kafka，搜索消费者驱动索引更新。</p>
+
+  <div class="step-title"><span class="sn">1</span>业务侧：同一事务写 outbox<span class="where">KnowPostServiceImpl.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">publish() / delete() 中的 outbox 写入</div>
+      <pre class="code"><span class="k">@Transactional</span>
+<span class="k">public void</span> publish(<span class="k">long</span> creatorId, <span class="k">long</span> id) {
+    <span class="k">int</span> updated = mapper.publish(id, creatorId);
+    <span class="k">if</span> (updated == <span class="n">0</span>) <span class="k">throw new</span> BusinessException(
+        ErrorCode.BAD_REQUEST, <span class="s">"草稿不存在或无权限"</span>);
+
+    <span class="c">// 与业务更新在同一个数据库事务里写 outbox</span>
+    <span class="k">long</span> outId = idGen.nextId();
+    String payload = objectMapper.writeValueAsString(
+        Map.of(<span class="s">"entity"</span>, <span class="s">"knowpost"</span>, <span class="s">"op"</span>, <span class="s">"upsert"</span>, <span class="s">"id"</span>, id));
+    outboxMapper.insert(outId, <span class="s">"knowpost"</span>, id,
+        <span class="s">"KnowPostPublished"</span>, payload);
+}
+
+<span class="k">@Transactional</span>
+<span class="k">public void</span> delete(<span class="k">long</span> creatorId, <span class="k">long</span> id) {
+    <span class="k">int</span> updated = mapper.softDelete(id, creatorId);
+    <span class="c">// ……同上，op 为 delete</span>
+    String payload = objectMapper.writeValueAsString(
+        Map.of(<span class="s">"entity"</span>, <span class="s">"knowpost"</span>, <span class="s">"op"</span>, <span class="s">"delete"</span>, <span class="s">"id"</span>, id));
+    outboxMapper.insert(outId, <span class="s">"knowpost"</span>, id,
+        <span class="s">"KnowPostDeleted"</span>, payload);
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>@Transactional</b>：业务更新与 outbox 插入在<b>同一数据库事务</b>——要么都成功，要么都回滚，从源头避免“业务变了但事件丢了”。</li>
+        <li>payload 约定：<code>{entity: "knowpost", op: "upsert|delete", id}</code>，下游消费者据此决定行为。</li>
+        <li>发布/元数据更新写 <code>op=upsert</code>，删除写 <code>op=delete</code>。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">2</span>Canal → Kafka 桥接<span class="where">CanalKafkaBridge.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">只取 payload 列，INSERT/UPDATE 转投 Kafka</div>
+      <pre class="code"><span class="c">// 订阅 zhiguang\.outbox，遍历行数据</span>
+<span class="k">for</span> (CanalEntry.RowData rowData : rowChange.getRowDatasList()) {
+    ObjectNode rowNode = objectMapper.createObjectNode();
+    <span class="k">for</span> (CanalEntry.Column col : rowData.getAfterColumnsList()) {
+        <span class="c">// 只提取 payload 字段（JSON 字符串）</span>
+        <span class="k">if</span> (<span class="s">"payload"</span>.equalsIgnoreCase(col.getName()))
+            rowNode.put(<span class="s">"payload"</span>, col.getValue());
+    }
+    dataArray.add(rowNode);
+}
+ObjectNode msgNode = objectMapper.createObjectNode();
+msgNode.put(<span class="s">"table"</span>, entry.getHeader().getTableName());
+msgNode.put(<span class="s">"type"</span>, eventType == EventType.INSERT
+    ? <span class="s">"INSERT"</span> : <span class="s">"UPDATE"</span>);
+msgNode.set(<span class="s">"data"</span>, dataArray);
+
+kafka.send(OutboxTopics.CANAL_OUTBOX, json);   <span class="c">// 主题 canal-outbox</span>
+<span class="c">// ……</span>
+connector.ack(batchId);                        <span class="c">// 批量确认，推进位点</span></pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>Canal</b> 伪装成 MySQL 从库订阅 binlog，这里只关注 outbox 表的 INSERT/UPDATE。</li>
+        <li>只把 <code>payload</code> 字段转成 JSON 消息发到 Kafka 主题 <code>canal-outbox</code>，消息体小、下游解析简单。</li>
+        <li><b>批量 ack</b>（<code>connector.ack(batchId)</code>）：一批处理完才推进位点，保证“至少一次”投递。</li>
+        <li>解析失败或非关注类型不 ack，配合位点回滚实现可靠性。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="step-title"><span class="sn">3</span>搜索消费者：过滤 + 分发 upsert / 软删<span class="where">CanalOutboxConsumerSearch.java</span></div>
+  <div class="step">
+    <div class="code-panel">
+      <div class="code-title">onMessage() 完整逻辑</div>
+      <pre class="code"><span class="k">@KafkaListener</span>(topics = OutboxTopics.CANAL_OUTBOX,
+    groupId = <span class="s">"search-index-consumer"</span>)
+<span class="k">public void</span> onMessage(String message, Acknowledgment ack) {
+    <span class="k">try</span> {
+        <span class="c">// 1. 提取 outbox 表变更行（table=outbox, INSERT/UPDATE）</span>
+        List&lt;JsonNode&gt; rows = OutboxMessageUtil
+            .extractRows(objectMapper, message);
+        <span class="k">if</span> (rows.isEmpty()) { ack.acknowledge(); <span class="k">return</span>; }
+
+        <span class="k">for</span> (JsonNode row : rows) {
+            JsonNode payloadNode = row.get(<span class="s">"payload"</span>);
+            <span class="k">if</span> (payloadNode == <span class="k">null</span>) <span class="k">continue</span>;
+
+            <span class="c">// 2. payload 是嵌套 JSON 字符串，二次解析</span>
+            JsonNode payload = objectMapper.readTree(payloadNode.asText());
+            String entity = text(payload.get(<span class="s">"entity"</span>));
+            String op = text(payload.get(<span class="s">"op"</span>));
+            Long id = asLong(payload.get(<span class="s">"id"</span>));
+
+            <span class="c">// 3. 只关心 knowpost</span>
+            <span class="k">if</span> (!<span class="s">"knowpost"</span>.equals(entity) || id == <span class="k">null</span>) <span class="k">continue</span>;
+
+            <span class="c">// 4. 按操作类型分发</span>
+            <span class="k">if</span> (<span class="s">"delete"</span>.equalsIgnoreCase(op))
+                indexService.softDeleteKnowPost(id);   <span class="c">// 软删</span>
+            <span class="k">else</span>
+                indexService.upsertKnowPost(id);       <span class="c">// upsert 覆盖写</span>
+        }
+        ack.acknowledge();   <span class="c">// 5. 全部处理完才提交</span>
+    } <span class="k">catch</span> (Exception ignored) {}
+}</pre>
+    </div>
+    <div class="explain-panel">
+      <h4>详细解释</h4>
+      <ul>
+        <li><b>@KafkaListener</b>：消费 <code>canal-outbox</code> 主题，消费组 <code>search-index-consumer</code>，手动 ack 模式。</li>
+        <li><b>extractRows</b>：从 Canal JSON 中提取 <code>table=outbox</code> 且 <code>type∈{INSERT,UPDATE}</code> 的行。</li>
+        <li><b>payload 二次解析</b>：payload 字段本身是 JSON 字符串，取出 <code>entity / op / id</code>。</li>
+        <li><b>只处理 knowpost</b>：其它实体（如用户关系）直接跳过，互不干扰。</li>
+        <li><b>delete → 软删；其它 → upsert</b>：无论哪种都覆盖写同一文档 ID，天然幂等。</li>
+        <li><b>手动 ack</b>：全部成功才提交，避免处理一半丢消息。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="fig">
+    <svg viewBox="0 0 1060 250" width="1060" height="250" role="img" aria-label="Outbox 增量同步时序">
+      <text x="95" y="28" text-anchor="middle" class="lbl">KnowPostService</text>
+      <text x="280" y="28" text-anchor="middle" class="lbl">outbox 表 (MySQL)</text>
+      <text x="480" y="28" text-anchor="middle" class="lbl">Canal</text>
+      <text x="670" y="28" text-anchor="middle" class="lbl">Kafka canal-outbox</text>
+      <text x="900" y="28" text-anchor="middle" class="lbl">CanalOutboxConsumerSearch</text>
+      <line x1="95" y1="36" x2="95" y2="220" class="arrow dash" style="stroke-width:1"/>
+      <line x1="280" y1="36" x2="280" y2="220" class="arrow dash" style="stroke-width:1"/>
+      <line x1="480" y1="36" x2="480" y2="220" class="arrow dash" style="stroke-width:1"/>
+      <line x1="670" y1="36" x2="670" y2="220" class="arrow dash" style="stroke-width:1"/>
+      <line x1="900" y1="36" x2="900" y2="220" class="arrow dash" style="stroke-width:1"/>
+
+      <path d="M 95 60 L 280 60" class="arrow"/>
+      <text x="187" y="52" text-anchor="middle" class="arrow-t">同一事务：写业务 + insert outbox</text>
+      <path d="M 280 90 L 480 90" class="arrow"/>
+      <text x="380" y="82" text-anchor="middle" class="arrow-t">订阅 zhiguang.outbox binlog</text>
+      <path d="M 480 120 L 670 120" class="arrow"/>
+      <text x="575" y="112" text-anchor="middle" class="arrow-t">INSERT/UPDATE → JSON 消息</text>
+      <path d="M 670 150 L 900 150" class="arrow"/>
+      <text x="785" y="142" text-anchor="middle" class="arrow-t">消费 rows / payload</text>
+      <path d="M 900 185 C 850 205, 620 205, 620 200" class="arrow"/>
+      <text x="760" y="198" text-anchor="middle" class="arrow-t">entity=knowpost ? op=delete → softDelete : upsert</text>
+      <text x="485" y="240" text-anchor="middle" class="lbl">覆盖写同一文档 ID → 天然幂等；完成后手动 ack</text>
+    </svg>
+    <div class="cap">图 4：Outbox 增量同步链路（业务事务 → binlog → Kafka → 索引）</div>
+  </div>
+</section>
+
+<!-- ============ 9. 设计亮点 ============ -->
+<section id="highlights">
+  <h2 class="sec-title">九、关键设计与实现机制 <span class="tag">亮点</span></h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>1 · 覆盖写同一文档 ID：幂等</h3>
+      <p>正常 upsert 与软删除都使用内容 ID 作为 ES 文档 ID：重复写入不会产生多份文档；重复消费消息覆盖写仍安全；删除后再次同步仍是更新同一份文档。</p>
+    </div>
+    <div class="card">
+      <h3>2 · 索引写入抓取 contentUrl 正文</h3>
+      <p>先访问 <code>contentUrl</code> 拉取正文原始字节 → 推断编码 → 解码 → 截断 4000 字符写入 <code>body</code>；抓取失败回退 <code>description</code>。搜索不只搜摘要，还能搜正文。</p>
+    </div>
+    <div class="card">
+      <h3>3 · 字符集兼容，避免乱码</h3>
+      <p>综合判断 HTTP 响应头 charset、HTML <code>&lt;meta charset&gt;</code>、以及 UTF-8 / GB18030 解码后的替换字符数量，选择最合适的字符集解码。</p>
+    </div>
+    <div class="card">
+      <h3>4 · refresh=wait_for 即时可搜</h3>
+      <p>索引写入请求显式设置 <code>refresh(WaitFor)</code>，保证写入完成后立刻可以被检索到，满足“发布即搜”的体验。</p>
+    </div>
+    <div class="card">
+      <h3>5 · 高亮摘要优先于原始描述</h3>
+      <p>查询对 title/body 高亮，命中片段拼接为 snippet 优先返回；无命中时回退文档 description，让结果页一眼看到命中上下文。</p>
+    </div>
+    <div class="card">
+      <h3>6 · function_score 业务加权</h3>
+      <p>like_count 权重 2.0、view_count 权重 1.0，均做 log1p 平滑，boost_mode=sum：相关性为主、热度为辅，接近真实业务体验。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 10. 代码观察 ============ -->
+<section id="notes">
+  <h2 class="sec-title">十、代码与文档核对后的观察笔记 <span class="tag">Review</span></h2>
+  <p class="sec-desc">对照《10_搜索系统.pdf》与真实代码，以下实现细节值得记录（不影响整体设计成立，但属于可优化点）。</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>1 · suggest 的 size 入参未生效</h3>
+      <p>PDF 描述联想接口支持 <code>size</code>（默认 10、最小 1），但 <code>SearchServiceImpl.suggest()</code> 中 Completion 查询的 size 固定写死为 10，未使用方法入参。</p>
+    </div>
+    <div class="card">
+      <h3>2 · hasMore 是启发式判断</h3>
+      <p><code>hasMore = items.size() &gt;= size</code> 是一种近似判断：恰好满页时会返回 true，即便实际已无更多数据（客户端多请求一次会得到空列表，不会出错但不精确）。</p>
+    </div>
+    <div class="card">
+      <h3>3 · view_count 恒写 0</h3>
+      <p>索引写入时 <code>view_count</code> 固定为 0，浏览计数链路尚未接入；排序与加权的 view_count 维度暂时“空转”。</p>
+    </div>
+    <div class="card">
+      <h3>4 · 初始化失败被静默吞掉</h3>
+      <p><code>SearchIndexInitializer.ensureIndex()</code> 捕获 IOException 后直接忽略，若启动时 ES 不可用，索引不会被创建（后续写入会动态建索引但 Mapping 不完整）。</p>
+    </div>
+    <div class="card">
+      <h3>5 · search 异常静默返回空结果</h3>
+      <p><code>search()</code> / <code>suggest()</code> 捕获全部异常后返回空列表，前端无法区分“确实无结果”与“ES 故障”，生产环境建议增加错误可观测性。</p>
+    </div>
+    <div class="card">
+      <h3>6 · @PostConstruct 顺序依赖</h3>
+      <p>ensureIndex 与 ensureBackfill 都在 @PostConstruct 中执行且顺序不保证；若 count 先于索引创建执行会抛异常，回灌被 catch 跳过。当前依赖“ensureIndex 先跑”的隐式顺序。</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>数据来源：<span class="fileline">E:\qq\10_搜索系统.pdf</span>（20 页设计文档，含图表与流程说明）</p>
+    <p style="margin-top:6px">项目代码：<span class="fileline">src/main/java/com/tongji/search/</span> 及关联模块（knowpost / counter / relation.outbox / config）</p>
+    <p style="margin-top:6px">生成时间：2026-08-11 · 知光平台 zhiguang_be · 本页为单文件可视化总结，可直接在浏览器打开。</p>
+  </div>
+</footer>
+
+</div>
+</body>
+</html>
