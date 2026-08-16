@@ -45,3 +45,5 @@ application.yml
 
 ### JVM crash logs ###
 hs_err_pid*.log
+
+.env
