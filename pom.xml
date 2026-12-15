@@ -84,6 +84,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- WebSocket：私信实时消息推送与会话管理 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+
         <!-- Spring AI OpenAI Starter：接入 OpenAI 模型调用能力 -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
@@ -188,6 +194,12 @@
         </dependency>
 
         <!-- 测试：Spring Boot 测试套件（JUnit、Mock、Test utilities） -->
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>3.12.0</version>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

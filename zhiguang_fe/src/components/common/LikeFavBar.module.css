@@ -1,0 +1,52 @@
+._bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.18s ease;
+}
+
+.btn:hover {
+  color: var(--color-text);
+}
+
+.liked {
+  color: #ff2442;
+}
+
+.faved {
+  color: #ff9f1c;
+}
+
+.count {
+  min-width: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.compact {
+  gap: 10px;
+  font-size: 12px;
+}
+
+.compact .btn {
+  padding: 0;
+}
+
+.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
