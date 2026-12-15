@@ -39,7 +39,7 @@ export type ChatMessage = {
   content: string | null;
   /** 图片消息的媒体元数据，图片本身通过鉴权接口获取。 */
   payload: { mediaId: string; contentType: string; sizeBytes: number; width: number; height: number } | null;
-  status: "normal";
+  status: "normal" | "withdrawn";
   createdAt: string;
 };
 

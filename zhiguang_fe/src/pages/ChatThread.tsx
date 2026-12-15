@@ -38,7 +38,10 @@ const compare = (a: string | null, b: string | null) => {
 /** 按服务端消息 ID 合并历史页、发送响应和增量结果，再按会话内序号排序。 */
 function merge(current: ChatMessage[], added: ChatMessage[]) {
   const unique = new Map(current.map(message => [message.id, message]));
-  for (const message of added) unique.set(message.id, message);
+  for (const message of added) {
+    // 较早发出的分页请求可能后返回，已撤回的消息不能被旧内容覆盖。
+    if (unique.get(message.id)?.status !== "withdrawn") unique.set(message.id, message);
+  }
   return Array.from(unique.values()).sort((a, b) => compare(a.sequence, b.sequence));
 }
 
@@ -64,7 +67,11 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
   const [hasNew, setHasNew] = useState(false);
   const [visible, setVisible] = useState(document.visibilityState === "visible");
   const [reload, setReload] = useState(0);
-  const [preview, setPreview] = useState<ChatMessage | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const preview = messages.find(item => item.id === previewId && item.status === "normal");
+  const displayed = useRef(messages);
+  displayed.current = messages;
+  const previousSent = useRef(lastSent);
   const view = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
@@ -81,6 +88,7 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
     let cursor = continuousCursor.current;
     let busy = false;
     let again = false;
+    let checkVisible = false;
     let timer = 0;
 
     /** 串行执行同步。查询过程中新增的触发合并到下一轮，避免多个响应并发推进同一个游标。 */
@@ -89,6 +97,8 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
       if (busy) { again = true; return; }
       busy = true;
       try {
+        const recheck = checkVisible && cursor !== undefined;
+        checkVisible = false;
         const metadata = api.detail(id, controller.signal, cursor === undefined);
         // 首次打开读取最近一页，后续从已确认的消息 ID 向后拉取，直到没有增量页。
         const positions = cursor === undefined
@@ -122,6 +132,20 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
           page = await api.messages(id, { afterMessageId: page.nextAfterMessageId, limit: 200 }, controller.signal);
           if (controller.signal.aborted) return;
         }
+        // 向后补查无法感知旧序号被撤回。定时同步和重连时额外校验阅读位置所在的一页。
+        if (recheck && displayed.current.length) {
+          const list = view.current;
+          const rows = displayed.current;
+          const top = list?.getBoundingClientRect().top ?? 0;
+          const firstVisible = stick.current ? -1 : Array.from(list?.querySelectorAll("[data-message-id]") ?? [])
+            .findIndex(node => node.getBoundingClientRect().bottom > top);
+          const end = firstVisible < 0 ? rows.length : Math.min(firstVisible + 50, rows.length);
+          const page = await api.messages(id, { beforeMessageId: rows[end]?.id, limit: 50 }, controller.signal);
+          if (controller.signal.aborted) return;
+          const known = new Set(rows.map(row => row.id));
+          const withdrawn = page.items.filter(item => item.status === "withdrawn" && known.has(item.id));
+          if (withdrawn.length) setMessages(current => merge(current, withdrawn));
+        }
         setProblem("");
         setUnavailable(false);
         setLoaded(true);
@@ -146,6 +170,7 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
     const unsubscribe = subscribe(event => {
       if (event.type === "sync" || event.type === "connected"
         || ("conversationId" in event.data && event.data.conversationId === id)) {
+        if (event.type === "connected" || event.type === "sync") checkVisible = true;
         clearTimeout(timer);
         timer = window.setTimeout(() => { void update(); }, 80);
       }
@@ -163,7 +188,9 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
   }, [api, id, reload, subscribe]);
 
   useEffect(() => {
-    if (lastSent) setMessages(current => merge(current, [lastSent]));
+    // 重新进入会话时以服务端历史为准，不重放父组件保存的过期发送回执。
+    if (lastSent && previousSent.current !== lastSent) setMessages(current => merge(current, [lastSent]));
+    previousSent.current = lastSent;
   }, [lastSent]);
 
   const last = messages[messages.length - 1];
@@ -305,11 +332,16 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
           const mine = message.senderId === userId;
           const previous = messages[index - 1];
           const showTime = !previous || Date.parse(message.createdAt) - Date.parse(previous.createdAt) > 5 * 60_000;
-          return <div key={message.id}>
+          if (message.status === "withdrawn") {
+            return <div key={message.id} data-message-id={message.id} className={styles.timelineNotice}>
+              {mine ? "你撤回了一条消息" : "对方撤回了一条消息"}
+            </div>;
+          }
+          return <div key={message.id} data-message-id={message.id}>
             {showTime && <time className={styles.timestamp} dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>}
             <div className={styles.message} data-mine={mine}>
               {message.type === "image"
-                ? <PrivateImage api={api} message={message} variant="thumbnail" open={() => setPreview(message)} />
+                ? <PrivateImage api={api} message={message} variant="thumbnail" open={() => setPreviewId(message.id)} />
                 : <p className={styles.bubble}>{message.content}</p>}
               {mine && latestMine?.id === message.id && (
                 <span className={styles.receipt}>
@@ -339,7 +371,7 @@ export function ChatThread({ id, userId, api, draft, updateDraft, pending, lastS
           <button className="primary-button" type="submit" disabled={!draft.file && (!draft.text.trim() || tooLong)}>发送</button>
         </div>
       </form>}
-      {preview && <ImageDialog api={api} message={preview} close={() => setPreview(null)} />}
+      {preview && <ImageDialog api={api} message={preview} close={() => setPreviewId(null)} />}
     </section>
   );
 }

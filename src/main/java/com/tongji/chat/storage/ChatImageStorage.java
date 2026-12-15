@@ -23,7 +23,8 @@ public class ChatImageStorage {
     private final ChatProperties properties;
 
     public boolean configured() {
-        return !properties.getMedia().getPrivateBucket().isBlank();
+        String name = properties.getMedia().getPrivateBucket();
+        return name != null && !name.isBlank() && !Objects.equals(name.trim(), oss.getBucket());
     }
 
     public ChatImageContent read(String key) {
@@ -93,11 +94,10 @@ public class ChatImageStorage {
 
     /** 私信桶须单独配置，禁止回退到普通内容使用的公共桶。 */
     private String bucket() {
-        String name = properties.getMedia().getPrivateBucket();
-        if (name.isBlank() || Objects.equals(name, oss.getBucket())) {
+        if (!configured()) {
             throw new BusinessException(ErrorCode.DM_STORAGE_UNAVAILABLE);
         }
-        return name;
+        return properties.getMedia().getPrivateBucket().trim();
     }
 
 }

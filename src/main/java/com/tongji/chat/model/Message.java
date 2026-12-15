@@ -13,6 +13,8 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Message {
+    public static final int STATUS_NORMAL = 1;
+
     private Long id;
     /** 所属会话 ID。 */
     private Long conversationId;

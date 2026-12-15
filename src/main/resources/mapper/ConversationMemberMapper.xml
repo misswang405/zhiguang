@@ -18,7 +18,9 @@
                peer.last_read_message_id AS peerLastReadMessageId, peer.last_read_seq AS peerLastReadSeq,
                c.last_message_at AS lastMessageAt, msg.id AS lastMessageId, msg.sender_id AS lastSenderId,
                msg.msg_type AS lastType,
-               CASE WHEN msg.msg_type = 'image' THEN '[图片]' ELSE LEFT(msg.content, 40) END AS preview
+               CASE WHEN msg.status != 1 THEN '[消息已撤回]'
+                    WHEN msg.msg_type = 'image' THEN '[图片]'
+                    ELSE LEFT(msg.content, 40) END AS preview
         FROM dm_conversation_member m
         JOIN dm_conversation c ON c.id = m.conversation_id
         LEFT JOIN dm_conversation_member peer ON peer.conversation_id = c.id AND peer.user_id = m.peer_user_id

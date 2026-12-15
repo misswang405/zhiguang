@@ -12,7 +12,7 @@ package com.tongji.chat.api.dto;
  * @param type 消息类型，text 为文本，image 为图片
  * @param content 文本正文，图片消息留空
  * @param payload 图片元数据，包含媒体标识、尺寸、类型和字节数
- * @param status 消息展示状态，正常消息为 normal
+ * @param status 消息展示状态，normal 表示正常，withdrawn 表示已撤回且正文和载荷均为空
  * @param createdAt 创建时间
  */
 public record ChatMessageResponse(

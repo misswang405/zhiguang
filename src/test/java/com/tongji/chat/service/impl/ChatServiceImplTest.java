@@ -107,6 +107,42 @@ class ChatServiceImplTest {
         assertThat(result.payload()).isNull();
     }
 
+    @Test
+    void withdrawnTextStaysHiddenInHistoryAndOnReplay() {
+        var withdrawn = message(850, 3);
+        withdrawn.setStatus(2);
+        when(messages.pageBefore(7, null, 3)).thenReturn(List.of(withdrawn));
+        when(conversations.lock(7, 10)).thenReturn(conversation());
+        when(messages.findByClientMsgId(7, 10, "client-id")).thenReturn(withdrawn);
+
+        var history = chat.listMessages(10, 7, null, null, 2).items().getFirst();
+        var replay = chat.sendMessage(10, new SendMessageRequest(7L, "client-id", "text", "hello", null));
+
+        assertThat(history.id()).isEqualTo("850");
+        assertThat(history.sequence()).isEqualTo("3");
+        assertThat(history.status()).isEqualTo("withdrawn");
+        assertThat(history.content()).isNull();
+        assertThat(history.payload()).isNull();
+        assertThat(replay.message()).isEqualTo(history);
+        verifyNoInteractions(limiter, outbox);
+    }
+
+    @Test
+    void withdrawnImageSkipsPayloadEvenWhenLegacyMetadataIsInvalid() {
+        var image = message(850, 3);
+        image.setStatus(2);
+        image.setMsgType("image");
+        image.setMediaId(12L);
+        image.setPayload("invalid legacy JSON");
+        when(messages.pageAfter(7, 0, 3)).thenReturn(List.of(image));
+
+        var result = chat.listMessages(10, 7, null, 0L, 2).items().getFirst();
+
+        assertThat(result.status()).isEqualTo("withdrawn");
+        assertThat(result.content()).isNull();
+        assertThat(result.payload()).isNull();
+    }
+
     private Conversation conversation() {
         return Conversation.builder().id(7L).userLowId(10L).userHighId(20L).lastMessageSeq(5).build();
     }

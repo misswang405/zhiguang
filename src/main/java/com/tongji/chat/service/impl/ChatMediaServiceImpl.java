@@ -47,6 +47,9 @@ import java.util.concurrent.TimeUnit;
 public class ChatMediaServiceImpl implements ChatMediaService {
     private static final int FILE_LIMIT = 10 * 1024 * 1024;
     private static final long PIXEL_LIMIT = 25_000_000L;
+    private static final int CLEANUP_BATCH_SIZE = 100;
+    private static final int MAX_CLEANUP_BATCHES = 5;
+    private static final long CLEANUP_BUDGET_NANOS = TimeUnit.SECONDS.toNanos(30);
     private final ChatAccessService access;
     private final MessageMapper messages;
     private final ChatMediaMapper mediaMapper;
@@ -105,6 +108,10 @@ public class ChatMediaServiceImpl implements ChatMediaService {
                 return new Upload(response(old), false);
             }
 
+            // 允许命中已绑定的幂等重试，但配置无效时绝不插入新的临时记录。
+            if (!storage.configured()) {
+                throw new BusinessException(ErrorCode.DM_STORAGE_UNAVAILABLE);
+            }
             if (peer != null) {
                 access.recipient(user, peer);
                 limiter.reserveUpload(user);
@@ -130,9 +137,20 @@ public class ChatMediaServiceImpl implements ChatMediaService {
                     .width(image.width()).height(image.height()).state("uploading").expiresAt(expires).build();
             // 先记录两个对象键再写存储。写入中断时仍能定位残留对象，只有两者写完才标记 ready。
             mediaMapper.insert(row);
-            storage.write(row, bytes, image.thumbnail());
-            if (mediaMapper.markReady(mediaId) != 1) {
-                throw new BusinessException(ErrorCode.DM_STORAGE_UNAVAILABLE);
+            try {
+                storage.write(row, bytes, image.thumbnail());
+                if (mediaMapper.markReady(mediaId) != 1) {
+                    throw new BusinessException(ErrorCode.DM_STORAGE_UNAVAILABLE);
+                }
+            } catch (RuntimeException failure) {
+                // 释放待发送名额，保留对象键供异步清理。条件更新不会误删已绑定的媒体。
+                try {
+                    mediaMapper.markDeleting(mediaId);
+                } catch (RuntimeException compensationFailure) {
+                    failure.addSuppressed(compensationFailure);
+                    log.error("私信图片上传补偿失败，等待原始过期时间回收，媒体 ID {}", mediaId, compensationFailure);
+                }
+                throw failure;
             }
             return new Upload(response(row), true);
         } finally {
@@ -161,7 +179,8 @@ public class ChatMediaServiceImpl implements ChatMediaService {
             default -> throw new BusinessException(ErrorCode.BAD_REQUEST, "图片参数不合法");
         };
         Message message = messages.findById(conversation, messageId);
-        if (message == null || !"image".equals(message.getMsgType()) || message.getMediaId() == null) {
+        if (message == null || !Integer.valueOf(Message.STATUS_NORMAL).equals(message.getStatus())
+                || !"image".equals(message.getMsgType()) || message.getMediaId() == null) {
             throw new BusinessException(ErrorCode.DM_MEDIA_NOT_FOUND);
         }
         ChatMedia row = mediaMapper.findById(message.getMediaId());
@@ -231,16 +250,43 @@ public class ChatMediaServiceImpl implements ChatMediaService {
         if (!storage.configured()) {
             return;
         }
-        for (ChatMedia row : mediaMapper.findExpired()) {
-            RLock lock = lock(row.getConversationId(), row.getUploaderId(), row.getClientMsgId());
-            if (!lock.tryLock()) {
-                continue;
+        Instant after = null;
+        long afterId = 0;
+        long started = System.nanoTime();
+        for (int batch = 0; batch < MAX_CLEANUP_BATCHES; batch++) {
+            var rows = mediaMapper.findExpired(after, afterId, CLEANUP_BATCH_SIZE);
+            for (ChatMedia row : rows) {
+                // 按查询时的排序键推进，不因删除、退避或其他实例持锁而跳过下一批。
+                if (System.nanoTime() - started >= CLEANUP_BUDGET_NANOS) {
+                    return;
+                }
+                after = row.getExpiresAt();
+                afterId = row.getId();
+                try {
+                    cleanupExpired(row);
+                } catch (RuntimeException failure) {
+                    log.warn("私信图片回收异常，媒体 ID {}", row.getId(), failure);
+                }
             }
-            try {
-                discard(row);
-            } finally {
-                lock.unlock();
+            if (rows.size() < CLEANUP_BATCH_SIZE) {
+                return;
             }
+        }
+    }
+
+    private void cleanupExpired(ChatMedia row) {
+        RLock lock = lock(row.getConversationId(), row.getUploaderId(), row.getClientMsgId());
+        if (!lock.tryLock()) {
+            return;
+        }
+        try {
+            // 重新核对任务快照，避免另一个实例刚安排退避后立即重复删除。
+            ChatMedia current = mediaMapper.findById(row.getId());
+            if (current != null && row.getExpiresAt().equals(current.getExpiresAt())) {
+                discard(current);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -260,7 +306,8 @@ public class ChatMediaServiceImpl implements ChatMediaService {
             mediaMapper.deleteClaimed(row.getId());
             return true;
         } catch (RuntimeException failure) {
-            log.warn("Chat image cleanup failed for media {}", row.getId());
+            log.warn("私信图片删除失败，媒体 ID {}", row.getId(), failure);
+            mediaMapper.deferCleanup(row.getId());
             return false;
         }
     }

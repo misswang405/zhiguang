@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import CourseCard from "@/components/cards/CourseCard";
@@ -33,57 +33,62 @@ const SearchPage = () => {
   const [loading, setLoading] = useState(false);
   const [loadMoreLoading, setLoadMoreLoading] = useState(false);
 
+  // 每轮搜索使用独立的请求对象作为版本标识。翻页与首屏共用生命周期，切词时一起取消。
+  const active = useRef<AbortController | null>(null);
+  const paging = useRef(false);
+
   useEffect(() => {
-    let cancelled = false;
-    if (!q) {
-      setItems([]);
-      setAfter(null);
-      setHasMore(false);
-      setLoading(false);
-      return;
-    }
+    const request = new AbortController();
+    active.current = request;
+    paging.current = false;
+    setItems([]);
+    setAfter(null);
+    setHasMore(false);
+    setLoadMoreLoading(false);
+    setLoading(Boolean(q));
 
-    setLoading(true);
-    const task = USE_MOCK_DATA
-      ? Promise.resolve(mockSearch(q))
-      : searchService.query({ q, size: 20 });
-
-    task
-      .then(resp => {
-        if (cancelled) return;
+    if (q) {
+      const task = USE_MOCK_DATA
+        ? Promise.resolve(mockSearch(q))
+        : searchService.query({ q, size: 20 }, request.signal);
+      void task.then(resp => {
+        if (active.current !== request) return;
         setItems(resp.items ?? []);
         setAfter(resp.nextAfter ?? null);
         setHasMore(!!resp.hasMore);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setItems([]);
-        setAfter(null);
-        setHasMore(false);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+      }).catch(() => {
+        // 首屏失败保持本轮的空列表，旧请求不能清空新结果。
+      }).finally(() => {
+        if (active.current === request) setLoading(false);
       });
+    }
 
     return () => {
-      cancelled = true;
+      active.current = null;
+      request.abort();
     };
   }, [q]);
 
   const loadMore = async () => {
-    if (!q || !after || loadMoreLoading) return;
+    const request = active.current;
+    if (!request || !q || !after || paging.current) return;
+    paging.current = true;
     setLoadMoreLoading(true);
     try {
       const resp = USE_MOCK_DATA
         ? mockSearch(q)
-        : await searchService.query({ q, size: 20, after });
+        : await searchService.query({ q, size: 20, after }, request.signal);
+      if (active.current !== request) return;
       setItems(prev => [...prev, ...(resp.items ?? [])]);
       setAfter(resp.nextAfter ?? null);
       setHasMore(!!resp.hasMore);
     } catch {
-      // 保持已有数据
+      // 翻页失败保留已加载的数据和游标，允许重试。
     } finally {
-      setLoadMoreLoading(false);
+      if (active.current === request) {
+        paging.current = false;
+        setLoadMoreLoading(false);
+      }
     }
   };
 

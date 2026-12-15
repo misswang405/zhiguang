@@ -125,7 +125,9 @@ services:
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
       OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+      # 保留旧占位符，同时直接绑定 Spring 的 chat.media.private-bucket。
       CHAT_OSS_PRIVATE_BUCKET: ${CHAT_OSS_PRIVATE_BUCKET:-}
+      CHAT_MEDIA_PRIVATEBUCKET: ${CHAT_OSS_PRIVATE_BUCKET:-}
       CHAT_WS_ALLOWED_ORIGINS: ${CHAT_WS_ALLOWED_ORIGINS:-}
     volumes:
       - ./deploy/config/application.yml:/config/application.yml:ro

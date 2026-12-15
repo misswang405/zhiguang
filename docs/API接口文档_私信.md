@@ -114,6 +114,8 @@
 }
 ~~~
 
+**撤回记录**　消息状态为 `withdrawn` 时仅展示撤回提示。消息 ID 和会话内序号保留，`content` 和 `payload` 均为空。最近消息预览为“[消息已撤回]”，原图与缩略图返回 404。历史查询、增量查询及幂等重试使用同一返回规则。此约定不新增撤回写入接口。
+
 ### 4.2 发送文字或图片
 
 `POST /messages`。`conversationId`、`clientMsgId` 和 `type` 必填。`clientMsgId` 由客户端生成，每次发送意图使用一个新值，长度 1～64，推荐 UUID。`type` 取 `text` 或 `image`。

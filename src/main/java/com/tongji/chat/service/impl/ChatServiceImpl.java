@@ -213,7 +213,7 @@ public class ChatServiceImpl implements ChatService {
         Message message = Message.builder().id(ids.nextId()).conversationId(conversationId)
                 .seq(conversation.getLastMessageSeq() + 1).senderId(userId).receiverId(recipient)
                 .clientMsgId(request.clientMsgId()).msgType(request.type()).content(request.content())
-                .mediaId(request.mediaId()).payload(serialize(payload)).status(1).createdAt(now).build();
+                .mediaId(request.mediaId()).payload(serialize(payload)).status(Message.STATUS_NORMAL).createdAt(now).build();
         messages.insert(message);
         conversations.updateLastMessage(conversationId, message.getId(), message.getSeq(), now);
         members.updateLastMessageAt(conversationId, now);
@@ -323,8 +323,10 @@ public class ChatServiceImpl implements ChatService {
     private ChatMessageResponse messageResponse(Message message) {
         Map<String, Object> metadata = null;
         // 旧图片的正文或载荷可能带公网地址。迁移前不下发旧链接，迁移后只返回媒体元数据。
+        // 撤回后保留定位和排序信息，历史查询、增量补查与幂等重试共用这一出口。
+        boolean visible = Integer.valueOf(Message.STATUS_NORMAL).equals(message.getStatus());
         boolean image = "image".equals(message.getMsgType());
-        if (message.getPayload() != null && (!image || message.getMediaId() != null)) {
+        if (visible && message.getPayload() != null && (!image || message.getMediaId() != null)) {
             try {
                 metadata = json.readValue(message.getPayload(), new TypeReference<>() {});
             } catch (JsonProcessingException invalid) {
@@ -333,8 +335,8 @@ public class ChatServiceImpl implements ChatService {
         }
         return new ChatMessageResponse(message.getId().toString(), message.getConversationId().toString(),
                 Long.toString(message.getSeq()), message.getSenderId().toString(), message.getReceiverId().toString(),
-                message.getClientMsgId(), message.getMsgType(), image ? null : message.getContent(),
-                metadata, "normal", message.getCreatedAt());
+                message.getClientMsgId(), message.getMsgType(), visible && !image ? message.getContent() : null,
+                metadata, visible ? "normal" : "withdrawn", message.getCreatedAt());
     }
 
     private String serialize(Map<String, Object> payload) {

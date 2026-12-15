@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { searchService } from "@/services/searchService";
@@ -16,7 +16,7 @@ const TopBar = () => {
   const [focused, setFocused] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
-  const debounceRef = useRef<number | null>(null);
+
 
   // 进入搜索页时，把地址栏关键词同步到搜索框
   useEffect(() => {
@@ -29,27 +29,28 @@ const TopBar = () => {
   useEffect(() => {
     if (!focused) return;
     const text = keyword.trim();
-    if (!text) {
-      setSuggestions(HOT_KEYWORDS);
-      setSuggestLoading(false);
-      return;
-    }
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(async () => {
+    setSuggestLoading(false);
+    setSuggestions(text ? [] : HOT_KEYWORDS);
+    if (!text) return;
+
+    // 每个输入版本独占一个信号。即使请求已经发出，失焦、清空或切词后也不能再写入。
+    const request = new AbortController();
+    const timer = window.setTimeout(async () => {
       setSuggestLoading(true);
       try {
         const resp = USE_MOCK_DATA
           ? mockSuggest(text)
-          : await searchService.suggest(text, 8);
-        setSuggestions(resp.items ?? []);
+          : await searchService.suggest(text, 8, request.signal);
+        if (!request.signal.aborted) setSuggestions(resp.items ?? []);
       } catch {
-        setSuggestions([]);
+        if (!request.signal.aborted) setSuggestions([]);
       } finally {
-        setSuggestLoading(false);
+        if (!request.signal.aborted) setSuggestLoading(false);
       }
     }, 260);
     return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      window.clearTimeout(timer);
+      request.abort();
     };
   }, [keyword, focused]);
 
@@ -62,7 +63,7 @@ const TopBar = () => {
   };
 
   const handleBlur = () => {
-    window.setTimeout(() => setFocused(false), 120);
+    setFocused(false);
   };
 
   return (

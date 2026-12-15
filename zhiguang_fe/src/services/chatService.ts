@@ -23,7 +23,10 @@ export function chatService(accessToken: string) {
     /** beforeMessageId 向前翻历史，afterMessageId 向后补消息。两个游标不能同时传入。 */
     messages: (id: string, params: { beforeMessageId?: string; afterMessageId?: string; limit?: number } = {}, signal?: AbortSignal) => {
       const query = new URLSearchParams();
-      Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
+      // 最新页没有分页锚点，省略未提供的参数；增量起点 "0" 仍须传给服务端。
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined) query.set(key, String(value));
+      });
       return get<{ items: ChatMessage[]; hasMore: boolean; nextBeforeMessageId: string | null; nextAfterMessageId: string | null }>(
         conversation(id) + "/messages?" + query, signal);
     },

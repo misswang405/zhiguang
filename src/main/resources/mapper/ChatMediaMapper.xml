@@ -34,13 +34,22 @@
         WHERE id = #{id} AND conversation_id = #{conversation} AND uploader_id = #{user}
           AND client_msg_id = #{clientId} AND state = 'ready' AND expires_at > CURRENT_TIMESTAMP(3)
     </update>
-    <!-- 优先清理最早过期的 100 条记录，包含上次删除中断的对象。 -->
+    <!-- deleting 状态下 expires_at 表示下次允许重试的时间，其他状态使用原始过期时间。 -->
     <select id="findExpired" resultType="com.tongji.chat.model.ChatMedia">
         SELECT <include refid="fields"/> FROM dm_media WHERE expires_at &lt;= CURRENT_TIMESTAMP(3)
-          AND state IN ('uploading', 'ready', 'deleting') ORDER BY expires_at LIMIT 100
+          AND state IN ('uploading', 'ready', 'deleting')
+        <if test="after != null">
+            AND (expires_at > #{after} OR (expires_at = #{after} AND id > #{afterId}))
+        </if>
+        ORDER BY expires_at, id LIMIT #{limit}
     </select>
+    <update id="deferCleanup">
+        UPDATE dm_media SET expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 30 MINUTE)
+        WHERE id = #{id} AND state = 'deleting'
+    </update>
     <update id="markDeleting">
-        UPDATE dm_media SET state = 'deleting' WHERE id = #{id} AND state IN ('uploading', 'ready')
+        UPDATE dm_media SET state = 'deleting', expires_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id} AND state IN ('uploading', 'ready')
     </update>
     <!-- 仅在存储对象清理成功后移除已标记的记录。 -->
     <delete id="deleteClaimed">
