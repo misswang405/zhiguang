@@ -19,6 +19,7 @@
 
     <properties>
         <java.version>21</java.version>
+        <agentscope.version>2.0.5</agentscope.version>
     </properties>
 
     <repositories>
@@ -245,6 +246,23 @@
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-deepseek</artifactId>
+        </dependency>
+        <!-- 新助手使用 AgentScope 核心和兼容 OpenAI 协议的模型适配器，不注册第二套 Spring AI Bean。 -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-core</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-extensions-model-openai</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+        <!-- 仅用于自动化测试，在内存中运行建表、幂等和分页用例，不连接业务库。 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

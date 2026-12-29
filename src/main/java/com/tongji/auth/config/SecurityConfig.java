@@ -60,6 +60,10 @@ public class SecurityConfig {
                         .requestMatchers(new AndRequestMatcher(
                                 new DispatcherTypeRequestMatcher(jakarta.servlet.DispatcherType.ASYNC),
                                 new AntPathRequestMatcher("/api/v1/chat/**"))).permitAll()
+                        // SSE 的初次请求仍走 JWT 校验，仅允许 Servlet 容器的异步回派。
+                        .requestMatchers(new AndRequestMatcher(
+                                new DispatcherTypeRequestMatcher(jakarta.servlet.DispatcherType.ASYNC),
+                                new AntPathRequestMatcher("/api/v1/agent/chat/stream"))).permitAll()
                         .requestMatchers("/ws/chat").permitAll()
                         // 公开内容：首页 Feed 不需要登录
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/knowposts/feed", "/api/v1/knowposts/categories").permitAll()
@@ -80,6 +84,12 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults())
                         .authenticationEntryPoint((request, response, exception) -> {
                             bearer.commence(request, response, exception);
+                            if (request.getServletPath().startsWith("/api/v1/agent/")) {
+                                response.setContentType("application/json;charset=UTF-8");
+                                response.setHeader("Cache-Control", "private, no-store");
+                                response.getWriter().write("{\"code\":\"AGENT_UNAUTHORIZED\",\"message\":\"请重新登录\"}");
+                                return;
+                            }
                             if (request.getServletPath().startsWith("/api/v1/chat/")) {
                                 response.setContentType("application/json;charset=UTF-8");
                                 response.setHeader("Cache-Control", "private, no-store");

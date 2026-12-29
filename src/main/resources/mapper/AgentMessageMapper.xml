@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tongji.agent.mapper.AgentMessageMapper">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO agent_message (session_id, user_id, request_id, role, content, status, model_name)
+        VALUES (#{sessionId}, #{userId}, #{requestId}, #{role}, #{content}, #{status}, #{modelName})
+    </insert>
+    <sql id="columns">
+        m.id, m.session_id, m.user_id, m.request_id, m.role, m.content, m.status, m.created_at
+    </sql>
+    <select id="byRequest" resultType="com.tongji.agent.entity.AgentMessage">
+        SELECT <include refid="columns"/> FROM agent_message m
+        JOIN agent_session s ON s.id = m.session_id AND s.user_id = m.user_id
+        WHERE m.user_id = #{user} AND m.request_id = #{request} AND m.role = #{role} AND s.deleted_at IS NULL
+    </select>
+    <select id="busy" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM agent_message
+            WHERE session_id = #{session} AND user_id = #{user} AND status = 'running')
+    </select>
+    <select id="page" resultType="com.tongji.agent.entity.AgentMessage">
+        SELECT <include refid="columns"/> FROM agent_message m
+        WHERE m.session_id = #{session} AND m.user_id = #{user}
+        <if test="before != null">AND m.id &lt; #{before}</if>
+        ORDER BY m.id DESC LIMIT #{limit}
+    </select>
+    <!-- 只有回答完整的轮次才能进入上下文，同时排除本轮刚插入的用户问题。 -->
+    <select id="context" resultType="com.tongji.agent.entity.AgentMessage">
+        SELECT <include refid="columns"/> FROM agent_message m
+        JOIN agent_message a ON a.user_id = m.user_id AND a.request_id = m.request_id
+            AND a.session_id = m.session_id AND a.role = 'assistant' AND a.status = 'completed'
+        WHERE m.session_id = #{session} AND m.user_id = #{user} AND m.status = 'completed'
+        ORDER BY m.id DESC LIMIT #{limit}
+    </select>
+    <!-- 比较并更新。只有 running 可以写入片段或终态，迟到的回调不会覆盖已停止的回答。 -->
+    <update id="save">
+        UPDATE agent_message SET content = #{content}, status = #{status}, error_code = #{error},
+            input_tokens = #{input}, output_tokens = #{output}, updated_at = CURRENT_TIMESTAMP(3)
+        WHERE user_id = #{user} AND request_id = #{request} AND role = 'assistant' AND status = 'running'
+    </update>
+    <update id="expire">
+        UPDATE agent_message SET status = 'failed', error_code = 'AGENT_TIMEOUT', updated_at = CURRENT_TIMESTAMP(3)
+        WHERE status = 'running' AND updated_at &lt; #{before}
+    </update>
+</mapper>
