@@ -11,6 +11,9 @@ import com.tongji.common.exception.ErrorCode;
 import com.tongji.knowpost.id.SnowflakeIdGenerator;
 import com.tongji.knowpost.mapper.KnowPostMapper;
 import com.tongji.knowpost.model.KnowPost;
+import com.tongji.knowpost.model.PostCategory;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.tongji.knowpost.model.KnowPostDetailRow;
 import com.tongji.knowpost.api.dto.KnowPostDetailResponse;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -50,7 +53,7 @@ public class KnowPostServiceImpl implements KnowPostService {
     private final Cache<String, KnowPostDetailResponse> knowPostDetailCache;
     private final HotKeyDetector hotKey;
     private static final Logger log = LoggerFactory.getLogger(KnowPostServiceImpl.class);
-    private static final int DETAIL_LAYOUT_VER = 1;
+    private static final int DETAIL_LAYOUT_VER = 2;
     private final ConcurrentHashMap<String, Object> singleFlight = new ConcurrentHashMap<>();
     private final RagIndexService ragIndexService;
     private final OutboxMapper outboxMapper;
@@ -144,6 +147,9 @@ public class KnowPostServiceImpl implements KnowPostService {
      */
     @Transactional
     public void updateMetadata(long creatorId, long id, String title, Long tagId, List<String> tags, List<String> imgUrls, String visible, Boolean isTop, String description) {
+        if (tagId != null && !PostCategory.contains(tagId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "无效的内容领域");
+        }
         invalidateCache(id);
 
         KnowPost post = KnowPost.builder()
@@ -166,6 +172,14 @@ public class KnowPostServiceImpl implements KnowPostService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或无权限");
         }
 
+        KnowPost saved = mapper.findById(id);
+        if (saved != null && "published".equals(saved.getStatus())) {
+            if (!PostCategory.contains(saved.getTagId())) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "请为已发布知文补充内容领域");
+            }
+            refreshFeedsAfterCommit(creatorId, id);
+        }
+
         // 元数据变更后写入 Outbox 事件，驱动搜索索引更新
         try {
             long outId = idGen.nextId();
@@ -183,6 +197,13 @@ public class KnowPostServiceImpl implements KnowPostService {
      */
     @Transactional
     public void publish(long creatorId, long id) {
+        KnowPost draft = mapper.findById(id);
+        if (draft == null || !Long.valueOf(creatorId).equals(draft.getCreatorId()) || !"draft".equals(draft.getStatus())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "草稿不存在或已发布");
+        }
+        if (!PostCategory.contains(draft.getTagId())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择有效的内容领域");
+        }
         int updated = mapper.publish(id, creatorId);
 
         if (updated == 0) {
@@ -208,8 +229,7 @@ public class KnowPostServiceImpl implements KnowPostService {
             log.warn("Pre-index after publish failed, post {}: {}", id, e.getMessage());
         }
 
-        // ???? Feed ??????????????
-        feedService.invalidateUserFeed(creatorId);
+        refreshFeedsAfterCommit(creatorId, id);
     }
 
     /**
@@ -247,8 +267,7 @@ public class KnowPostServiceImpl implements KnowPostService {
 
         invalidateCache(id);
 
-        // ???? Feed ??????????????????
-        feedService.invalidateUserFeed(creatorId);
+        refreshFeedsAfterCommit(creatorId, id);
     }
 
     /**
@@ -274,8 +293,7 @@ public class KnowPostServiceImpl implements KnowPostService {
 
         invalidateCache(id);
 
-        // Clear user feed cache so deleted post disappears from list
-        feedService.invalidateUserFeed(creatorId);
+        refreshFeedsAfterCommit(creatorId, id);
     }
 
     private boolean isValidVisible(String visible) {
@@ -408,6 +426,7 @@ public class KnowPostServiceImpl implements KnowPostService {
                     row.getDescription(),
                     row.getContentUrl(),
                     images,
+                    row.getTagId(),
                     tags,
                     String.valueOf(row.getCreatorId()),
                     row.getAuthorAvatar(),
@@ -521,6 +540,7 @@ public class KnowPostServiceImpl implements KnowPostService {
                 base.description(),
                 base.contentUrl(),
                 base.images(),
+                base.tagId(),
                 base.tags(),
                 base.authorId(),
                 base.authorAvatar(),
@@ -566,6 +586,30 @@ public class KnowPostServiceImpl implements KnowPostService {
         if (itemTtl < target) {
             redis.expire(itemKey, java.time.Duration.ofSeconds(target));
         }
+    }
+
+    // 更新事务提交后再切换分页版本，避免读取尚未提交的旧数据。
+    private void refreshFeedsAfterCommit(long creatorId, long id) {
+        Runnable refresh = () -> {
+            try {
+                feedService.invalidatePublicFeed();
+                feedService.invalidateUserFeed(creatorId);
+                invalidateCache(id);
+                redis.delete("feed:item:" + id);
+            } catch (RuntimeException ex) {
+                log.warn("Failed to invalidate feed for post {}", id, ex);
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            refresh.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                refresh.run();
+            }
+        });
     }
 
     private void invalidateCache(long id) {

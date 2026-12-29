@@ -154,6 +154,7 @@ public class FeedCacheInvalidationListener {
                             it.title(),
                             it.description(),
                             it.coverImage(),
+                            it.tagId(),
                             it.tags(),
                             it.authorAvatar(),
                             it.authorNickname(),

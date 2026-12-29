@@ -1,6 +1,8 @@
 package com.tongji.knowpost.api;
 
 import com.tongji.auth.token.JwtService;
+import com.tongji.knowpost.model.PostCategory;
+import java.util.List;
 import com.tongji.knowpost.api.dto.KnowPostContentConfirmRequest;
 import com.tongji.knowpost.api.dto.KnowPostDraftCreateResponse;
 import com.tongji.knowpost.api.dto.KnowPostPatchRequest;
@@ -108,15 +110,21 @@ public class KnowPostController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/categories")
+    public List<PostCategory> categories() {
+        return PostCategory.ALL;
+    }
+
     /**
      * 首页 Feed（公开、已发布）分页查询；默认每页 20，最大 50。
      */
     @GetMapping("/feed")
-    public FeedPageResponse feed(@RequestParam(value = "page", defaultValue = "1") int page,
+    public FeedPageResponse feed(@RequestParam(value = "tagId", required = false) Long tagId,
+                                 @RequestParam(value = "page", defaultValue = "1") int page,
                                  @RequestParam(value = "size", defaultValue = "20") int size,
                                  @AuthenticationPrincipal Jwt jwt) {
         Long userId = (jwt == null) ? null : jwtService.extractUserId(jwt);
-        return feedService.getPublicFeed(page, size, userId);
+        return feedService.getPublicFeed(page, size, userId, tagId);
     }
 
     /**

@@ -1,5 +1,14 @@
 ### 首页·知文（KnowPost）发布模块
 
+## 知文领域与发布规则
+
+- 调用 `GET /api/v1/knowposts/categories` 获取有序的领域数组。无需登录。每项包含数字 `id`、领域名 `name` 和推荐标签数组 `suggestions`。
+- 草稿允许暂不选择领域。更新元数据时用 `tagId` 指定唯一主领域，发布前必须选定有效 ID。自定义 `tags` 最多 5 个，`imgUrls` 最多 15 张，第一张作为封面。
+- 首页 `GET /api/v1/knowposts/feed?page=1&size=30&tagId=4` 按主领域筛选公开且已发布的知文，再分页。省略 `tagId` 表示推荐，包含未分类历史知文。
+- 列表和详情返回 `tagId`，历史数据可能为空。作者的 `tagJson` 不参与筛选。
+- 示例领域 ID 以接口为准。已有数据上线前应核对 ID 含义，可按需使用 `db/backfill_knowpost_categories.sql` 回填唯一匹配的历史记录。
+
+
 说明：本模块支持图文帖的草稿创建、内容上传确认、元数据完善与发布。所有接口均需要携带 Access Token 鉴权。
 
 ---
@@ -44,7 +53,7 @@
     ```json
     {
       "title": "我的图文帖标题",
-      "tagId": 100,
+      "tagId": 1,
       "tags": ["java", "编程"],
       "imgUrls": [
         "https://cdn.example.com/images/a.jpg",
@@ -225,6 +234,7 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
 - 路径：`GET /api/v1/knowposts/feed`
   - 鉴权：不需要（公开可见的已发布内容）
   - 查询参数：
+    - `tagId` 可选。传入有效主领域 ID 时仅返回该领域的知文。
     - `page`：页码，从 1 开始，默认 `1`
     - `size`：每页条数，默认 `20`，最大 `50`
   - 成功响应示例：
@@ -236,6 +246,7 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
           "title": "Python从入门到精通",
           "description": "掌握 Python 的核心能力…",
           "coverImage": "https://cdn.example.com/images/a.jpg",
+          "tagId": 1,
           "tags": ["Python", "编程"],
       "authorAvatar": "https://cdn.example.com/avatars/u1.png",
       "authorNickname": "张老师",
@@ -273,6 +284,7 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
         "https://cdn.example.com/posts/123/images/a.jpg",
         "https://cdn.example.com/posts/123/images/b.jpg"
       ],
+      "tagId": 1,
       "tags": ["商业", "创业", "管理"],
       "authorAvatar": "https://cdn.example.com/avatars/u1.png",
       "authorNickname": "王经理",
@@ -310,6 +322,7 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
           "title": "我的已发布知文",
           "description": "摘要…",
           "coverImage": "https://cdn.example.com/images/a.jpg",
+          "tagId": 1,
           "tags": ["Java","后端"],
           "authorAvatar": "https://cdn.example.com/avatars/me.png",
           "authorNickname": "我",
@@ -332,8 +345,8 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
     - 返回 `isTop` 字段表示该知文是否被作者置顶（布尔）。
     - 性能优化：服务端对用户维度列表做短期旁路缓存（约 30–50 秒随机抖动）；数据库建议建立索引 `(creator_id, status, publish_time)`。
     - `coverImage` 取自 `imgUrls` 的第一张图片；`tags` 为字符串数组；`tagJson` 为作者的领域标签（JSON 字符串，直接来自 `users.tags_json`）。
-    - 用户维度列表缓存键格式：`feed:mine:{userId}:{size}:{page}`；缓存 TTL 为 `30s + 随机抖动(0–20s)`；计数与列表一并缓存；`liked`/`faved` 也随响应一并缓存（用户维度），但可能因操作造成 30s 内的短暂延迟。
-    - 为保证一致性，写操作（内容确认、元数据更新、发布）在数据库更新前后对 `feed:*` 做缓存双删：更新前删除一次、更新后延迟约 200ms 再删除一次，避免并发写回旧值。
+    - 用户维度列表缓存键格式：`feed:mine:{userId}:{size}:{page}:v2`；缓存 TTL 为 `30s + 随机抖动(0–20s)`；计数与列表一并缓存；`liked`/`faved` 也随响应一并缓存（用户维度），但可能因操作造成 30s 内的短暂延迟。
+    - 发布、修改已发布知文元数据、切换可见性或删除后，在事务提交时切换公共信息流版本并清理作者的发布列表缓存。
 
 ---
 
@@ -347,7 +360,7 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
     { "isTop": true }
     ```
   - 成功响应：`204 No Content`
-  - 行为：仅更新 `is_top` 字段，需为作者本人；触发首页与「我的知文」缓存双删。
+  - 行为：仅更新 `is_top` 字段，需为作者本人。
 
 - 路径：`PATCH /api/v1/knowposts/{id}/visibility`
   - 鉴权：需要携带 `Authorization: Bearer <access_token>`
@@ -357,17 +370,15 @@ N[注意：需在 OSS CORS 暴露 ETag] --- D
     { "visible": "public|followers|school|private|unlisted" }
     ```
   - 成功响应：`204 No Content`
-  - 行为：更新可见性；入参校验为上述枚举之一；触发首页与「我的知文」缓存双删。
+  - 行为：更新可见性；入参校验为上述枚举之一。
 
 - 路径：`DELETE /api/v1/knowposts/{id}`
   - 鉴权：需要携带 `Authorization: Bearer <access_token>`
   - 请求体：无
   - 成功响应：`204 No Content`
-  - 行为：软删除（将 `status` 更新为 `deleted`）；触发首页与「我的知文」缓存双删。
+  - 行为：软删除（将 `status` 更新为 `deleted`）。
 
-说明：为提升性能与一致性，以上编辑接口在数据库更新前后均执行缓存双删：
-- 公共首页缓存键：`feed:public:{page}:{size}`
-- 用户维度缓存键：`feed:mine:{userId}:{size}:{page}`（TTL 30–50 秒）
+发布、修改已发布知文元数据、切换可见性或删除后，在事务提交时递增 Redis 的 `feed:public:revision`，使各实例停止读取旧版分页。推荐和各领域的分页键分别包含 `all` 或 `tag:{tagId}`，并按每页条数和页码隔离。作者的发布列表缓存也会失效。
 
 ---
 

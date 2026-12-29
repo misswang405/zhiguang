@@ -22,7 +22,8 @@ public interface KnowPostMapper {
     int publish(@Param("id") Long id, @Param("creatorId") Long creatorId);
 
     // 首页 Feed 列表（已发布、公开可见），置顶优先，其次按发布时间倒序。
-    List<KnowPostFeedRow> listFeedPublic(@Param("limit") int limit,
+    List<KnowPostFeedRow> listFeedPublic(@Param("tagId") Long tagId,
+                                         @Param("limit") int limit,
                                          @Param("offset") int offset);
 
     // 我的知文列表（当前用户已发布内容），置顶优先，其次按发布时间倒序。

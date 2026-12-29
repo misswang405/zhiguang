@@ -12,6 +12,7 @@ public record KnowPostDetailResponse(
         String description,
         String contentUrl,
         List<String> images,
+        Long tagId,
         List<String> tags,
         String authorId,
         String authorAvatar,

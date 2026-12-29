@@ -133,6 +133,7 @@ public class SearchServiceImpl implements SearchService {
                     title,
                     description,
                     cover,
+                    asLong(source.get("tag_id")),
                     tagList,
                     authorAvatar,
                     authorNickname,

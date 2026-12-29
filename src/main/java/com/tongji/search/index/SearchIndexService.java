@@ -57,7 +57,7 @@ public class SearchIndexService {
             int limit = 500;
             int offset = 0;
             while (true) {
-                List<KnowPostFeedRow> rows = knowPostMapper.listFeedPublic(limit, offset);
+                List<KnowPostFeedRow> rows = knowPostMapper.listFeedPublic(null, limit, offset);
                 if (rows == null || rows.isEmpty()) {
                     // 没有更多数据，结束回灌
                     break;
@@ -96,6 +96,7 @@ public class SearchIndexService {
                 doc.put("publish_time", row.getPublishTime().toEpochMilli());
             }
             doc.put("status", row.getStatus());
+            doc.put("tag_id", row.getTagId());
             doc.put("tags", parseStringArray(row.getTags()));
             doc.put("img_urls", parseStringArray(row.getImgUrls()));
             if (row.getIsTop() != null) {

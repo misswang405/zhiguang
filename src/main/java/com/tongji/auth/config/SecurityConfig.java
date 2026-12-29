@@ -62,7 +62,7 @@ public class SecurityConfig {
                                 new AntPathRequestMatcher("/api/v1/chat/**"))).permitAll()
                         .requestMatchers("/ws/chat").permitAll()
                         // 公开内容：首页 Feed 不需要登录
-                        .requestMatchers("/api/v1/knowposts/feed").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/knowposts/feed", "/api/v1/knowposts/categories").permitAll()
                         // 知文详情（公开已发布内容，非公开由服务层校验）
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/knowposts/detail/*").permitAll()
                         // 知文详情页 RAG 问答（SSE 流式输出）允许匿名访问

@@ -1,6 +1,9 @@
 package com.tongji.knowpost.service.impl;
 
 import com.tongji.knowpost.service.KnowPostFeedService;
+import com.tongji.common.exception.BusinessException;
+import com.tongji.common.exception.ErrorCode;
+import com.tongji.knowpost.model.PostCategory;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tongji.knowpost.api.dto.FeedItemResponse;
@@ -36,7 +39,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
     private final Cache<String, FeedPageResponse> feedMineCache;
     private final HotKeyDetector hotKey;
     private static final Logger log = LoggerFactory.getLogger(KnowPostFeedServiceImpl.class);
-    private static final int LAYOUT_VER = 1;
+    private static final String PUBLIC_REVISION = "feed:public:revision";
     private final ConcurrentHashMap<String, Object> singleFlight = new ConcurrentHashMap<>();
 
     /**
@@ -68,14 +71,11 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
         this.hotKey = hotKey;
     }
 
-    /**
-     * 生成公共 Feed 页面的缓存 Key（包含分页与布局版本）。
-     * @param page 页码（1 起）
-     * @param size 每页大小
-     * @return Redis/Page 缓存的 Key
-     */
-    private String cacheKey(int page, int size) {
-        return "feed:public:" + size + ":" + page + ":v" + LAYOUT_VER;
+    /** 修改知文后切换公共分页版本，旧分页由 TTL 自动清除。 */
+    @Override
+    public void invalidatePublicFeed() {
+        redis.opsForValue().increment(PUBLIC_REVISION);
+        feedPublicCache.invalidateAll();
     }
 
     /**
@@ -86,17 +86,18 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
      * @param currentUserIdNullable 当前用户 ID（为空表示匿名）
      * @return 带分页信息的 Feed 列表（liked/faved 为用户维度）
      */
-    public FeedPageResponse getPublicFeed(int page, int size, Long currentUserIdNullable) {
+    public FeedPageResponse getPublicFeed(int page, int size, Long currentUserIdNullable, Long tagId) {
+        if (tagId != null && !PostCategory.contains(tagId)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "无效的内容领域");
+        }
         int safeSize = Math.min(Math.max(size, 1), 50);
         int safePage = Math.max(page, 1);
-        // 这个 localPageKey 是本地缓存的页面 Key（非 Redis）
-        String localPageKey = cacheKey(safePage, safeSize);
-
-        // 按小时分片的片段缓存键：降低跨小时内容更新导致的大面积失效风险
-        // 将分页维度（size/page）与时间维度（hourSlot）组合，避免热门页在整站失效时同时回源
-        long hourSlot = System.currentTimeMillis() / 3600000L;
-        String idsKey = "feed:public:ids:" + safeSize + ":" + hourSlot + ":" + safePage;
-        String hasMoreKey = "feed:public:ids:" + safeSize + ":" + hourSlot + ":" + safePage + ":hasMore";
+        String revision = redis.opsForValue().get(PUBLIC_REVISION);
+        String scope = tagId == null ? "all" : "tag:" + tagId;
+        String localPageKey = "feed:public:v2:" + (revision == null ? "0" : revision)
+                + ":" + scope + ":" + safeSize + ":" + safePage;
+        String idsKey = localPageKey + ":ids";
+        String hasMoreKey = localPageKey + ":hasMore";
 
         // L1: 先从本地缓存拿数据，高并发时抗 80% 流量
         FeedPageResponse local = feedPublicCache.getIfPresent(localPageKey);
@@ -151,7 +152,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
 
             // 数据库回源：读取 size+1 以判断是否有下一页，后裁剪为当前页
             int offset = (safePage - 1) * safeSize;
-            List<KnowPostFeedRow> rows = mapper.listFeedPublic(safeSize + 1, offset);
+            List<KnowPostFeedRow> rows = mapper.listFeedPublic(tagId, safeSize + 1, offset);
             boolean hasMore = rows.size() > safeSize;
             if (hasMore) {
                 rows = rows.subList(0, safeSize);
@@ -167,7 +168,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
             Duration frTtl = Duration.ofSeconds(baseTtl + jitter);
 
             // 写入片段缓存与本地缓存
-            writeCaches(localPageKey, idsKey, hasMoreKey, safeSize, rows, items, hasMore, frTtl);
+            writeCaches(localPageKey, idsKey, hasMoreKey, rows, items, hasMore, frTtl);
             feedPublicCache.put(localPageKey, respForCache);
 
             // 返回时覆盖用户维度状态，不写回缓存
@@ -218,6 +219,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
                     it.title(),
                     it.description(),
                     it.coverImage(),
+                    it.tagId(),
                     it.tags(),
                     it.authorAvatar(),
                     it.authorNickname(),
@@ -247,11 +249,10 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
      */
     private FeedPageResponse assembleFromCache(String idsKey, String hasMoreKey, int page, int size, Long uid) {
         // 需要展示知文的 ID 列表
-        List<String> idList = redis.opsForList().range(idsKey, 0, size - 1);
+        String ids = redis.opsForValue().get(idsKey);
+        if (ids == null || ids.isEmpty()) return null;
+        List<String> idList = List.of(ids.split(","));
         String hasMoreStr = redis.opsForValue().get(hasMoreKey);
-        if (idList == null || idList.isEmpty()) {
-            return null;
-        }
 
         // 构造内容元数据（标题，内容等）的 Redis Key
         List<String> itemKeys = new ArrayList<>(idList.size());
@@ -297,6 +298,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
                     base.title(),
                     base.description(),
                     base.coverImage(),
+                    base.tagId(),
                     base.tags(),
                     base.authorAvatar(),
                     base.authorNickname(),
@@ -318,37 +320,28 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
      * 写入片段缓存与软缓存：
      * - idsKey：ID 列表（中 TTL）
      * - item：条目片段（中 TTL）
-     * - hasMore：软缓存，满页时缓存 true 10~20s，否则 10s
+     * - hasMore：与分页 ID 同步过期
      * 注意：不再写入 Redis 整页缓存 (pageKey)，避免双重存储。
      * @param pageKey 页面缓存 Key (用于反向索引引用)
      * @param idsKey ID 列表 Key
      * @param hasMoreKey 软缓存 Key
-     * @param size 每页大小
      * @param rows 原始行数据
      * @param items 条目列表（计数已填充，liked/faved 为空）
      * @param hasMore 是否还有更多
      * @param frTtl 片段缓存 TTL
      */
-    private void writeCaches(String pageKey, String idsKey, String hasMoreKey, int size, List<KnowPostFeedRow> rows, List<FeedItemResponse> items, boolean hasMore, Duration frTtl) {
+    private void writeCaches(String pageKey, String idsKey, String hasMoreKey, List<KnowPostFeedRow> rows, List<FeedItemResponse> items, boolean hasMore, Duration frTtl) {
         List<String> idVals = new ArrayList<>();
 
         for (KnowPostFeedRow r : rows) {
             idVals.add(String.valueOf(r.getId()));
         }
 
+        // 覆盖写入，避免片段缺失后回源时追加重复 ID 或颠倒顺序。
         if (!idVals.isEmpty()) {
-            redis.opsForList().leftPushAll(idsKey, idVals);
-            redis.expire(idsKey, frTtl);
-            // 软缓存 hasMore：仅在满页时缓存 true，TTL 很短
-            if (idVals.size() == size && hasMore) {
-                redis.opsForValue().set(hasMoreKey, "1", Duration.ofSeconds(10 + ThreadLocalRandom.current().nextInt(11)));
-            } else {
-                redis.opsForValue().set(hasMoreKey, hasMore ? "1" : "0", Duration.ofSeconds(10));
-            }
+            redis.opsForValue().set(hasMoreKey, hasMore ? "1" : "0", frTtl);
+            redis.opsForValue().set(idsKey, String.join(",", idVals), frTtl);
         }
-
-        // 页面键集合索引，用于按页面维度批量失效与清理（即使没有 Redis 整页缓存，依然保留反向索引用于本地缓存通知或其他用途）
-        redis.opsForSet().add("feed:public:pages", pageKey);
 
         for (FeedItemResponse it : items) {
             // 反向索引：按小时为每个内容建立“页面引用关系”，支持内容更新时快速定位受影响页面
@@ -373,7 +366,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
      * @return Redis 页面缓存 Key
      */
     private String myCacheKey(long userId, int page, int size) {
-        return "feed:mine:" + userId + ":" + size + ":" + page;
+        return "feed:mine:" + userId + ":" + size + ":" + page + ":v2";
     }
 
     /**
@@ -480,6 +473,7 @@ public class KnowPostFeedServiceImpl implements KnowPostFeedService {
                     r.getTitle(),
                     r.getDescription(),
                     cover,
+                    r.getTagId(),
                     tags,
                     r.getAuthorAvatar(),
                     r.getAuthorNickname(),

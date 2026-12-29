@@ -10,6 +10,7 @@ public record FeedItemResponse(
         String title,
         String description,
         String coverImage,
+        Long tagId,
         List<String> tags,
         String authorAvatar,
         String authorNickname,

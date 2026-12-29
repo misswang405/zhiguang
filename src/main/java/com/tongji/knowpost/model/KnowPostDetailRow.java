@@ -13,6 +13,7 @@ public class KnowPostDetailRow {
     private Long creatorId;
     private String title;
     private String description;
+    private Long tagId;
     private String tags;        // JSON 字符串
     private String imgUrls;     // JSON 字符串
     private String contentUrl;

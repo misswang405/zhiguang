@@ -68,7 +68,7 @@
     <update id="publish">
         UPDATE know_posts
         SET status = 'published', publish_time = NOW(), update_time = NOW()
-        WHERE id = #{id} AND creator_id = #{creatorId}
+        WHERE id = #{id} AND creator_id = #{creatorId} AND status = 'draft' AND tag_id IS NOT NULL
     </update>
 
     <!-- 设置置顶 -->
@@ -98,6 +98,7 @@
             p.id,
             p.title,
             p.description,
+            p.tag_id AS tagId,
             p.tags,
             p.img_urls AS imgUrls,
             u.avatar AS authorAvatar,
@@ -108,7 +109,8 @@
         FROM know_posts p
         JOIN users u ON p.creator_id = u.id
         WHERE p.status = 'published' AND p.visible = 'public'
-        ORDER BY p.publish_time DESC
+        <if test="tagId != null">AND p.tag_id = #{tagId}</if>
+        ORDER BY p.publish_time DESC, p.id DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -118,6 +120,7 @@
             p.id,
             p.title,
             p.description,
+            p.tag_id AS tagId,
             p.tags,
             p.img_urls AS imgUrls,
             u.avatar AS authorAvatar,
@@ -139,6 +142,7 @@
             p.creator_id AS creatorId,
             p.title,
             p.description,
+            p.tag_id AS tagId,
             p.tags,
             p.img_urls AS imgUrls,
             p.content_url AS contentUrl,

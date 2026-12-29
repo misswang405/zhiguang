@@ -10,8 +10,8 @@ import java.util.List;
 public record KnowPostPatchRequest(
         String title,
         Long tagId,
-        @Size(max = 20) List<String> tags,
-        @Size(max = 20) List<String> imgUrls,
+        @Size(max = 5) List<String> tags,
+        @Size(max = 15) List<String> imgUrls,
         String visible,
         Boolean isTop,
         String description
