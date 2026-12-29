@@ -22,6 +22,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/dm_schema.sql:/docker-entrypoint-initdb.d/02-dm-schema.sql:ro
       - ./deploy/mysql/init/02-canal.sql:/docker-entrypoint-initdb.d/02-canal.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
@@ -124,6 +125,10 @@ services:
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
       OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+      # 保留旧占位符，同时直接绑定 Spring 的 chat.media.private-bucket。
+      CHAT_OSS_PRIVATE_BUCKET: ${CHAT_OSS_PRIVATE_BUCKET:-}
+      CHAT_MEDIA_PRIVATEBUCKET: ${CHAT_OSS_PRIVATE_BUCKET:-}
+      CHAT_WS_ALLOWED_ORIGINS: ${CHAT_WS_ALLOWED_ORIGINS:-}
     volumes:
       - ./deploy/config/application.yml:/config/application.yml:ro
     ports:

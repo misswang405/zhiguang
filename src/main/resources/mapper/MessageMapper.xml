@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tongji.chat.mapper.MessageMapper">
+    <sql id="fields">
+        id, conversation_id AS conversationId, seq, sender_id AS senderId, receiver_id AS receiverId,
+        client_msg_id AS clientMsgId, msg_type AS msgType, content, media_id AS mediaId, payload, status,
+        created_at AS createdAt
+    </sql>
+    <insert id="insert">
+        INSERT INTO dm_message (id, conversation_id, seq, sender_id, receiver_id, client_msg_id,
+                                msg_type, content, media_id, payload, created_at)
+        VALUES (#{id}, #{conversationId}, #{seq}, #{senderId}, #{receiverId}, #{clientMsgId},
+                #{msgType}, #{content}, #{mediaId}, #{payload}, #{createdAt})
+    </insert>
+    <!-- 按主键向后扫描未绑定的旧图片，避免迁移过程中结果集缩小导致偏移分页漏行。 -->
+    <select id="legacyImages" resultType="com.tongji.chat.model.Message">
+        SELECT <include refid="fields"/> FROM dm_message
+        WHERE id > #{after} AND msg_type = 'image' AND media_id IS NULL ORDER BY id LIMIT 100
+    </select>
+    <!-- 用空值安全比较确认旧正文未变，同时检查媒体归属。写入元数据和清空旧地址必须同时成功。 -->
+    <update id="migrateImage">
+        UPDATE dm_message m JOIN dm_media a ON a.id = #{mediaId}
+        SET m.media_id = a.id, m.content = NULL,
+            m.payload = JSON_OBJECT('mediaId', CAST(a.id AS CHAR), 'contentType', a.content_type,
+                'sizeBytes', a.size_bytes, 'width', a.width, 'height', a.height)
+        WHERE m.id = #{message.id} AND m.msg_type = 'image' AND m.media_id IS NULL
+          AND m.content &lt;=> #{message.content} AND a.state = 'bound'
+          AND m.conversation_id = a.conversation_id AND m.sender_id = a.uploader_id
+          AND m.client_msg_id = a.client_msg_id
+    </update>
+    <!-- 检查绑定缺失、状态或归属不符、旧地址残留以及消息载荷与媒体 ID 不一致的记录。 -->
+    <select id="invalidImageCount" resultType="long">
+        SELECT COUNT(*) FROM dm_message m LEFT JOIN dm_media a ON a.id = m.media_id
+        WHERE m.msg_type = 'image' AND (a.id IS NULL OR a.state != 'bound'
+          OR m.conversation_id != a.conversation_id OR m.sender_id != a.uploader_id
+          OR m.client_msg_id != a.client_msg_id OR m.content IS NOT NULL
+          OR NOT (JSON_UNQUOTE(JSON_EXTRACT(m.payload, '$.mediaId')) &lt;=> CAST(a.id AS CHAR)))
+    </select>
+    <select id="findById" resultType="com.tongji.chat.model.Message">
+        SELECT <include refid="fields"/> FROM dm_message WHERE conversation_id = #{conversationId} AND id = #{id}
+    </select>
+    <select id="findByClientMsgId" resultType="com.tongji.chat.model.Message">
+        SELECT <include refid="fields"/> FROM dm_message
+        WHERE conversation_id = #{conversationId} AND sender_id = #{senderId} AND client_msg_id = #{clientMsgId}
+    </select>
+    <!-- 倒序选择游标前最近的消息，业务层再反转为展示顺序。 -->
+    <select id="pageBefore" resultType="com.tongji.chat.model.Message">
+        SELECT <include refid="fields"/> FROM dm_message WHERE conversation_id = #{conversationId}
+        <if test="seq != null">AND seq &lt; #{seq}</if>
+        ORDER BY seq DESC LIMIT #{limit}
+    </select>
+    <!-- 按序号递增补齐后续消息，排除已收到的游标所在行。 -->
+    <select id="pageAfter" resultType="com.tongji.chat.model.Message">
+        SELECT <include refid="fields"/> FROM dm_message WHERE conversation_id = #{conversationId} AND seq &gt; #{seq}
+        ORDER BY seq ASC LIMIT #{limit}
+    </select>
+    <!-- 只统计发给当前用户且落在新旧已读位置之间的消息，不扣减本人发送的消息。 -->
+    <select id="countRead" resultType="int">
+        SELECT COUNT(*) FROM dm_message WHERE conversation_id = #{conversationId} AND receiver_id = #{receiverId}
+        AND seq &gt; #{from} AND seq &lt;= #{through}
+    </select>
+    <!-- 选择距今一至八天的首条消息，检查原发送者是否在首发后 24 小时内收到对方回复。 -->
+    <select id="replyCounts" resultType="com.tongji.chat.model.ChatReplyCounts">
+        SELECT COUNT(*) AS cohort, COALESCE(SUM(EXISTS (
+            SELECT 1 FROM dm_message reply
+            WHERE reply.conversation_id = first.conversation_id
+              AND reply.receiver_id = first.sender_id AND reply.seq > 1
+              AND reply.created_at &lt;= first.created_at + INTERVAL 24 HOUR
+        )), 0) AS completed
+        FROM dm_message first
+        WHERE first.seq = 1
+          AND first.created_at >= CURRENT_TIMESTAMP(3) - INTERVAL 8 DAY
+          AND first.created_at &lt;= CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
+    </select>
+</mapper>

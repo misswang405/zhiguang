@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tongji.chat.mapper.ConversationMemberMapper">
+    <insert id="insert">
+        INSERT INTO dm_conversation_member (id, conversation_id, user_id, peer_user_id, created_at, updated_at)
+        VALUES (#{id}, #{conversationId}, #{userId}, #{peerUserId}, #{createdAt}, #{updatedAt})
+    </insert>
+    <select id="find" resultType="com.tongji.chat.model.ConversationMember">
+        SELECT conversation_id AS conversationId, user_id AS userId, peer_user_id AS peerUserId,
+               unread_count AS unreadCount, last_read_message_id AS lastReadMessageId, last_read_seq AS lastReadSeq
+        FROM dm_conversation_member WHERE conversation_id = #{conversationId} AND user_id = #{userId} AND status = 1
+    </select>
+    <!-- 以当前成员为主体关联对端资料、对端已读位置和最后一条消息。图片只显示占位文字。 -->
+    <sql id="viewFields">
+        SELECT m.conversation_id AS conversationId, m.peer_user_id AS peerUserId,
+               u.nickname, u.avatar, u.zg_id AS zgId, m.unread_count AS unreadCount,
+               m.last_read_message_id AS lastReadMessageId, m.last_read_seq AS lastReadSeq,
+               peer.last_read_message_id AS peerLastReadMessageId, peer.last_read_seq AS peerLastReadSeq,
+               c.last_message_at AS lastMessageAt, msg.id AS lastMessageId, msg.sender_id AS lastSenderId,
+               msg.msg_type AS lastType,
+               CASE WHEN msg.status != 1 THEN '[消息已撤回]'
+                    WHEN msg.msg_type = 'image' THEN '[图片]'
+                    ELSE LEFT(msg.content, 40) END AS preview
+        FROM dm_conversation_member m
+        JOIN dm_conversation c ON c.id = m.conversation_id
+        LEFT JOIN dm_conversation_member peer ON peer.conversation_id = c.id AND peer.user_id = m.peer_user_id
+        LEFT JOIN users u ON u.id = m.peer_user_id
+        LEFT JOIN dm_message msg ON msg.id = c.last_message_id AND msg.conversation_id = c.id
+        WHERE m.user_id = #{userId} AND m.status = 1
+    </sql>
+    <select id="view" resultType="com.tongji.chat.model.ConversationView">
+        <include refid="viewFields"/> AND m.conversation_id = #{conversationId}
+    </select>
+    <!-- 排除尚未发送消息的空会话。同一毫秒内的会话按 ID 决定顺序，游标比较与排序保持一致。 -->
+    <select id="listByUser" resultType="com.tongji.chat.model.ConversationView">
+        <include refid="viewFields"/> AND m.last_message_at IS NOT NULL AND c.last_message_id IS NOT NULL
+        <if test="at != null">
+            AND (m.last_message_at &lt; #{at} OR (m.last_message_at = #{at} AND m.conversation_id &lt; #{cursorId}))
+        </if>
+        ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT #{limit}
+    </select>
+    <update id="incrementUnread">
+        UPDATE dm_conversation_member SET unread_count = unread_count + 1
+        WHERE conversation_id = #{conversationId} AND user_id = #{userId}
+    </update>
+    <update id="markRead">
+        UPDATE dm_conversation_member SET last_read_message_id = #{messageId}, last_read_seq = #{seq},
+               last_read_at = #{at}, unread_count = #{remaining}, updated_at = #{at}
+        WHERE conversation_id = #{conversationId} AND user_id = #{userId}
+    </update>
+    <!-- 一次更新双方的冗余排序时间，使两人的会话列表都能按成员索引读取。 -->
+    <update id="updateLastMessageAt">
+        UPDATE dm_conversation_member SET last_message_at = #{at}, updated_at = #{at}
+        WHERE conversation_id = #{conversationId}
+    </update>
+    <!-- 先过滤有效且有未读的成员记录，行数对应会话数，求和对应未读消息总数。 -->
+    <select id="unreadSummary" resultType="com.tongji.chat.api.dto.ChatUnreadSummaryResponse">
+        SELECT COALESCE(SUM(unread_count), 0) AS total, COUNT(*) AS conversations
+        FROM dm_conversation_member WHERE user_id = #{userId} AND status = 1 AND unread_count &gt; 0
+    </select>
+    <select id="countDisabledAccounts" resultType="int">
+        SELECT COUNT(*) FROM dm_account_access WHERE user_id IN (#{userId}, #{recipientId}) AND enabled = FALSE
+    </select>
+</mapper>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tongji.chat.mapper.ChatMediaMapper">
+    <sql id="fields">
+        id, conversation_id AS conversationId, uploader_id AS uploaderId, client_msg_id AS clientMsgId,
+        fingerprint, object_key AS objectKey, thumbnail_key AS thumbnailKey, content_type AS contentType,
+        size_bytes AS sizeBytes, width, height, state, expires_at AS expiresAt
+    </sql>
+    <select id="findById" resultType="com.tongji.chat.model.ChatMedia">
+        SELECT <include refid="fields"/> FROM dm_media WHERE id = #{id}
+    </select>
+    <!-- 按上传幂等键查找旧记录，文件内容是否一致由业务层比较摘要。 -->
+    <select id="findByClientId" resultType="com.tongji.chat.model.ChatMedia">
+        SELECT <include refid="fields"/> FROM dm_media
+        WHERE conversation_id = #{conversation} AND uploader_id = #{user} AND client_msg_id = #{clientId}
+    </select>
+    <!-- 使用上传人、状态和过期时间索引，跨会话统计尚未绑定的有效图片。 -->
+    <select id="countPending" resultType="int">
+        SELECT COUNT(*) FROM dm_media
+        WHERE uploader_id = #{user} AND state IN ('uploading', 'ready') AND expires_at > CURRENT_TIMESTAMP(3)
+    </select>
+    <insert id="insert">
+        INSERT INTO dm_media (id, conversation_id, uploader_id, client_msg_id, fingerprint, object_key,
+            thumbnail_key, content_type, size_bytes, width, height, state, expires_at)
+        VALUES (#{id}, #{conversationId}, #{uploaderId}, #{clientMsgId}, #{fingerprint}, #{objectKey},
+            #{thumbnailKey}, #{contentType}, #{sizeBytes}, #{width}, #{height}, #{state}, #{expiresAt})
+    </insert>
+    <update id="markReady">
+        UPDATE dm_media SET state = 'ready' WHERE id = #{id} AND state = 'uploading'
+    </update>
+    <!-- 将归属检查和状态变更放入同一条更新语句，与清理任务竞争时只有一方能成功。 -->
+    <update id="bind">
+        UPDATE dm_media SET state = 'bound', expires_at = NULL
+        WHERE id = #{id} AND conversation_id = #{conversation} AND uploader_id = #{user}
+          AND client_msg_id = #{clientId} AND state = 'ready' AND expires_at > CURRENT_TIMESTAMP(3)
+    </update>
+    <!-- deleting 状态下 expires_at 表示下次允许重试的时间，其他状态使用原始过期时间。 -->
+    <select id="findExpired" resultType="com.tongji.chat.model.ChatMedia">
+        SELECT <include refid="fields"/> FROM dm_media WHERE expires_at &lt;= CURRENT_TIMESTAMP(3)
+          AND state IN ('uploading', 'ready', 'deleting')
+        <if test="after != null">
+            AND (expires_at > #{after} OR (expires_at = #{after} AND id > #{afterId}))
+        </if>
+        ORDER BY expires_at, id LIMIT #{limit}
+    </select>
+    <update id="deferCleanup">
+        UPDATE dm_media SET expires_at = DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 30 MINUTE)
+        WHERE id = #{id} AND state = 'deleting'
+    </update>
+    <update id="markDeleting">
+        UPDATE dm_media SET state = 'deleting', expires_at = CURRENT_TIMESTAMP(3)
+        WHERE id = #{id} AND state IN ('uploading', 'ready')
+    </update>
+    <!-- 仅在存储对象清理成功后移除已标记的记录。 -->
+    <delete id="deleteClaimed">
+        DELETE FROM dm_media WHERE id = #{id} AND state = 'deleting'
+    </delete>
+</mapper>

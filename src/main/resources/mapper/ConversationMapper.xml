@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tongji.chat.mapper.ConversationMapper">
+    <insert id="insert">
+        INSERT INTO dm_conversation (id, user_low_id, user_high_id, created_at, updated_at)
+        VALUES (#{id}, #{userLowId}, #{userHighId}, #{createdAt}, #{updatedAt})
+    </insert>
+    <!-- 入参已按用户 ID 排序，命中双方唯一键。这里只查会话 ID，成员视图另行读取。 -->
+    <select id="findByPair" resultType="com.tongji.chat.model.Conversation">
+        SELECT id FROM dm_conversation WHERE user_low_id = #{userLowId} AND user_high_id = #{userHighId}
+    </select>
+    <!-- 调用方已锁定会话行，保持最新消息 ID、序号和列表时间同步。 -->
+    <update id="updateLastMessage">
+        UPDATE dm_conversation SET last_message_id = #{lastMessageId}, last_message_seq = #{seq},
+            last_message_at = #{at}, updated_at = #{at} WHERE id = #{id}
+    </update>
+</mapper>
